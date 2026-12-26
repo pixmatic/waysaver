@@ -110,6 +110,7 @@
 	float getSun(vec3 dir) {
 	return pow(max(0.0, dot(dir, getSunDirection())), 720.0) * 210.0;
 	}
+// The curve: License: MIT, author: Stephen Hill, found: https://github.com/TheRealMJP/BakingLab (ACES.hlsl)
 	vec3 aces_tonemap(vec3 color) {
 	mat3 m1 = mat3(
 	0.59719, 0.07600, 0.02840,

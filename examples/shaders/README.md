@@ -47,8 +47,9 @@ Some shaders contain functions by other authors, under their own licenses. A com
 
 | Author | License | In |
 |---|---|---|
-| [Inigo Quilez](https://iquilezles.org/articles/) | MIT | `batteredplanet`, `elementalring`, `fluxcore`, `gimbalharmonics`, `goldenapollian`, `neongravity`, `neontriangulator`, `protophore`, `skyline`, `stardome`, `stripeytorus`, `trainmandala` |
+| [Inigo Quilez](https://iquilezles.org/articles/) | MIT | `batteredplanet`, `driftclouds`, `elementalring`, `fluxcore`, `gimbalharmonics`, `goldenapollian`, `neongravity`, `neontriangulator`, `protophore`, `skyline`, `stardome`, `stripeytorus`, `trainmandala` |
 | [mercury](https://mercury.sexy/hg_sdf/) (hg_sdf) | MIT, of the two offered | `batteredplanet`, `goldenapollian`, `logarithmiccircles`, `neongravity`, `stardome`, `trainmandala` |
+| Stephen Hill, in [Baking Lab](https://github.com/TheRealMJP/BakingLab) by MJP and David Neubelt (`aces_tonemap`) | MIT | `prococean` |
 | Sam Hocevar (`hsv2rgb`) | [WTFPL](http://www.wtfpl.net/) | `neongravity`, `neontriangulator`, `stardome` |
 | [Krzysztof Narkowicz](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) (`aces_approx`) | CC0 or MIT | `neongravity`, `neontriangulator`, `stardome` |
 

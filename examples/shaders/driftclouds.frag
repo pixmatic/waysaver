@@ -29,6 +29,7 @@
 	p = vec2(dot(p,vec2(127.1,311.7)), dot(p,vec2(269.5,183.3)));
 	return -1.0 + 2.0*fract(sin(p)*43758.5453123);
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.shadertoy.com/view/Msf3WH
 	float noise( in vec2 p ) {
 	const float K1 = 0.366025404;
 	const float K2 = 0.211324865;
