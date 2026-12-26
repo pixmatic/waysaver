@@ -1,30 +1,34 @@
 #!/usr/bin/env bash
 THEME_NAME="3D maze"
 THEME_DESCRIPTION="A walk through a random 3D maze, from one end to the other, then a new maze."
-THEME_VERSION="1.1"
+THEME_VERSION="2.0"
 THEME_REQUIRES="google-chrome-stable|chromium|firefox"
-THEME_USAGE="maze3d [--size N] [--speed N] [--color HUE]"
+THEME_USAGE="maze3d [--size N] [--speed N] [--color HUE] [--acid]"
 
 # Options:
 #   --size N    the maze is N x N cells, 4-40; default 12
 #   --speed N   walking speed, e.g. 0.5 (slower) or 2 (faster); default 1
 #   --color HUE the walls' hue, 0-360 (0 red, 120 green, 240 blue...);
 #               default: a random one for each maze
+#   --acid      the colors keep changing along the way
 #
 # Example: waysaver 300 maze3d --size 20 --speed 0.7 --color 30
 #
 # The page is plain HTML and JavaScript (no libraries, no network), written to
-# the cache directory and opened in a kiosk-mode browser. It draws the maze by
-# ray casting: one ray per column of the screen, as early 3D games did.
+# the cache directory and opened in a kiosk-mode browser. The maze is drawn by a
+# WebGL shader that casts a ray per pixel; the bricks, the floor and the rest
+# are computed there too, without any image. The solids that float in the way
+# turn the world upside down, an idea of the classic mazes of the nineties.
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-size=12 speed=1 color=
+size=12 speed=1 color= acid=0
 while (($#)); do
     case $1 in
         --size) size=${2:-}; shift 2 || fail "--size needs a value" ;;
         --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         --color) color=${2:-}; shift 2 || fail "--color needs a value" ;;
+        --acid) acid=1; shift ;;
         *) fail "unknown option: $1" ;;
     esac
 done
@@ -61,30 +65,229 @@ cat > "$page" <<'EOF'
 <!doctype html>
 <meta charset="utf-8">
 <title>maze3d</title>
-<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
-canvas { display: block; width: 100%; height: 100% }</style>
+<style>html, body { margin: 0; height: 100%; background: #000; color: #888; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% } pre { padding: 2em }</style>
 <canvas></canvas>
+<script type="x-shader" id="shader">#version 300 es
+precision highp float;
+precision highp int;
+uniform vec2 size;         // of the screen, in pixels
+uniform sampler2D grid;    // the maze: 1 = wall
+uniform vec2 eye;
+uniform float angle, roll; // where we look, and how tilted
+uniform float time, fade, hue, acid;
+uniform vec2 goal;
+uniform vec4 solids[8];    // x, y, kind (0 to 3), whether it's there
+uniform vec3 faces[32];    // the solids' face directions
+out vec4 color;
+
+const float PI = 3.14159265;
+const int WALL = 1, FLOOR = 2, CEILING = 3;
+
+float hash(vec2 p) {
+    p = fract(p * vec2(0.1031, 0.1030));
+    p += dot(p, p.yx + 33.33);
+    return fract((p.x + p.y) * p.x);
+}
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+               mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+vec3 hsl(float h, float s, float l) {
+    vec3 c = clamp(abs(mod(h / 60.0 + vec3(0, 4, 2), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    return l + s * (c - 0.5) * (1.0 - abs(2.0 * l - 1.0));
+}
+
+// Where a ray first hits the maze: steps from block to block until a wall,
+// unless the floor or the ceiling come first.
+int hit(vec3 from, vec3 ray, out float far, out vec3 normal) {
+    ivec2 block = ivec2(floor(from.xy)), way = ivec2(sign(ray.xy));
+    vec2 next = abs(1.0 / ray.xy);
+    vec2 side = (vec2(way) * (vec2(block) - from.xy) + vec2(way) * 0.5 + 0.5) * next;
+    float flat_ = ray.z > 0.0 ? (1.0 - from.z) / ray.z : ray.z < 0.0 ? -from.z / ray.z : 1e9;
+    for (int i = 0; i < 90; i++) {
+        bool alongX = side.x < side.y;
+        far = alongX ? side.x : side.y;
+        if (far > flat_) break;
+        if (alongX) { side.x += next.x; block.x += way.x; }
+        else { side.y += next.y; block.y += way.y; }
+        if (texelFetch(grid, block, 0).r > 0.5) {
+            normal = alongX ? vec3(-way.x, 0, 0) : vec3(0, -way.y, 0);
+            return WALL;
+        }
+    }
+    far = flat_;
+    normal = vec3(0, 0, ray.z > 0.0 ? -1 : 1);
+    return ray.z > 0.0 ? CEILING : FLOOR;
+}
+
+// Some cells have a lamp in the ceiling. Cells are the blocks at odd positions.
+bool lamp(vec2 cell) { return hash(cell * 17.3 + 7.0) > 0.4; }
+
+vec3 light(vec3 p, vec3 normal) {
+    vec3 sum = vec3(0.05);
+    vec2 near = floor((p.xy - 0.5) / 2.0);
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            vec2 cell = near + vec2(x, y);
+            if (!lamp(cell)) continue;
+            vec3 to = vec3(cell * 2.0 + 1.5, 0.97) - p;
+            float square = dot(to, to);
+            sum += vec3(1.0, 0.84, 0.62) * 1.9 * (0.25 + 0.75 * max(0.0, dot(normal, to) / sqrt(square + 1e-4)))
+                / (1.0 + 7.0 * square);
+        }
+    // We carry a dim one, and the exit shines too.
+    vec3 to = vec3(eye, 0.5) - p;
+    sum += vec3(0.55, 0.6, 0.7) * (0.3 + 0.7 * max(0.0, dot(normal, normalize(to)))) / (1.0 + 1.6 * dot(to, to));
+    vec2 out_ = goal - p.xy;
+    return sum + vec3(0.5, 0.9, 1.0) * 1.5 / (1.0 + 4.0 * dot(out_, out_));
+}
+
+// The color of the maze at a point; `blur` is the size of a pixel there.
+vec3 surface(int what, vec3 p, vec3 normal, float blur, out float shine) {
+    shine = 0.0;
+    float detail = clamp(1.0 - blur * 60.0, 0.0, 1.0);
+    if (what == WALL) {
+        bool alongX = normal.x == 0.0;
+        vec2 at = vec2(alongX ? p.x : p.y, p.z);
+        vec2 brick = at / vec2(0.5, 0.2);
+        float row = floor(brick.y);
+        brick.x += 0.5 * mod(row, 2.0);
+        vec2 f = fract(brick);
+        vec2 edge = min(f, 1.0 - f) * vec2(0.5, 0.2);
+        vec2 id = vec2(floor(brick.x), row) + (alongX ? floor(p.y + 0.5) : 40.0 + floor(p.x + 0.5)) * vec2(13, 7);
+        float gap = min(edge.x, edge.y);
+        float mortar = 1.0 - smoothstep(0.009 - blur, 0.013 + blur, gap);
+        float grain = mix(0.5, noise(at * vec2(70, 110)) * 0.35 + noise(at * 23.0) * 0.65, detail);
+        vec3 tone = hsl(hue + (hash(id) - 0.5) * 16.0, 0.52, 0.3 + 0.13 * hash(id + 3.0)) * (0.72 + 0.56 * grain);
+        // Rounded edges: the normal leans away from the closest one.
+        float lean = (1.0 - smoothstep(0.009, 0.03, gap)) * (1.0 - mortar) * detail * 0.7;
+        vec2 away = edge.x < edge.y ? vec2(f.x < 0.5 ? -1 : 1, 0) : vec2(0, f.y < 0.5 ? -1 : 1);
+        vec3 bent = normalize(normal + lean * (alongX ? vec3(away.x, 0, away.y) : vec3(0, away)));
+        return mix(tone, vec3(0.34, 0.33, 0.31) * (0.7 + 0.5 * grain), mortar) * light(p, bent)
+            * (0.55 + 0.45 * smoothstep(0.0, 0.18, min(p.z, 1.0 - p.z))); // darker corners
+    }
+    if (what == FLOOR) {
+        vec2 tile = p.xy * 2.0, f = fract(tile);
+        float gap = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 0.5;
+        float dark = mod(floor(tile.x) + floor(tile.y), 2.0);
+        float veins = mix(0.5, noise(p.xy * 9.0 + 3.0 * noise(p.xy * 5.0)), detail);
+        vec3 tone = hsl(hue + 180.0, 0.16, mix(0.42, 0.16, dark)) * (0.75 + 0.5 * veins);
+        float joint = 1.0 - smoothstep(0.004 - blur, 0.007 + blur, gap);
+        shine = 0.8 * (1.0 - joint);
+        return tone * (1.0 - 0.6 * joint) * light(p, normal);
+    }
+    vec2 cell = floor((p.xy - 0.5) / 2.0), from = abs(p.xy - cell * 2.0 - 1.5);
+    float side = max(from.x, from.y);
+    if (lamp(cell) && side < 0.3)
+        return mix(vec3(0.3), vec3(1.5, 1.35, 1.1), 1.0 - smoothstep(0.26 - blur, 0.27 + blur, side));
+    vec2 f = fract(p.xy * 2.0);
+    float gap = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 0.5;
+    return vec3(0.5) * (0.8 + 0.4 * mix(0.5, noise(p.xy * 70.0), detail)) * light(p, normal)
+        * (0.5 + 0.5 * smoothstep(0.003 - blur, 0.012 + blur, gap));
+}
+
+// The nearest floating solid a ray hits: each one is the space behind its faces.
+bool solid(vec3 from, vec3 ray, inout float far, out vec3 normal, out float kind) {
+    const int first[4] = int[4](0, 0, 8, 0), last[4] = int[4](4, 8, 20, 32);
+    bool found = false;
+    float a = time * 0.9, c = cos(a), s = sin(a);
+    mat3 spin = mat3(c, s, 0, -s, c, 0, 0, 0, 1) * mat3(1, 0, 0, 0, 0.8, 0.6, 0, -0.6, 0.8);
+    for (int i = 0; i < 8; i++) {
+        if (solids[i].w < 0.5) continue;
+        vec3 center = vec3(solids[i].xy, 0.5 + 0.04 * sin(time * 1.7 + float(i)));
+        vec3 to = center - from;
+        float along = dot(to, ray);
+        if (along < 0.0 || dot(to, to) - along * along > 0.09) continue;
+        int k = int(solids[i].z);
+        vec3 o = -to * spin, d = ray * spin; // as seen from the solid
+        float enter = -1e9, leave = 1e9;
+        vec3 face = vec3(0);
+        for (int j = first[k]; j < last[k]; j++) {
+            if (k == 3 && j >= 8 && j < 20) continue; // the faces of another one
+            float toward = dot(faces[j], d), dist = (k == 0 ? 0.075 : k == 1 ? 0.115 : 0.15) - dot(faces[j], o);
+            if (toward < 0.0) { if (dist / toward > enter) { enter = dist / toward; face = faces[j]; } }
+            else leave = min(leave, dist / toward);
+        }
+        if (enter < leave && enter > 0.02 && enter < far) {
+            far = enter;
+            normal = spin * face;
+            kind = solids[i].z;
+            found = true;
+        }
+    }
+    return found;
+}
+
+vec3 look(vec2 pixel) {
+    vec2 at = (2.0 * pixel - size) / size.x;
+    at = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * at;
+    vec2 ahead = vec2(cos(angle), sin(angle));
+    vec3 from = vec3(eye, 0.5), ray = normalize(vec3(ahead + 1.15 * at.x * vec2(-ahead.y, ahead.x), 1.15 * at.y));
+
+    float far, shine, kind;
+    vec3 normal, faceNormal, result;
+    int what = hit(from, ray, far, normal);
+    if (solid(from, ray, far, faceNormal, kind)) {
+        vec3 tone = hsl(hue + 100.0 + kind * 70.0, 0.75, 0.55);
+        vec3 p = from + ray * far;
+        float glint = pow(max(0.0, dot(reflect(ray, faceNormal), normalize(vec3(0.3, 0.5, 1.0)))), 24.0);
+        float facing = max(0.0, dot(faceNormal, normalize(vec3(0.5, -0.3, 0.8)))), front = max(0.0, -dot(faceNormal, ray));
+        result = tone * (0.06 + 0.45 * facing + 0.25 * front * front) + 0.6 * glint;
+    } else {
+        vec3 p = from + ray * far;
+        float blur = far / size.x / max(0.08, abs(dot(ray, normal)));
+        result = surface(what, p, normal, blur, shine);
+        if (shine > 0.0) { // the polished floor mirrors the walls
+            vec3 mirrored = reflect(ray, normal), other;
+            float beyond, unused;
+            int seen = hit(p, mirrored, beyond, other);
+            vec3 there = surface(seen, p + mirrored * beyond, other, blur + beyond / size.x * 3.0, unused);
+            result += there * shine * (0.1 + 0.5 * pow(1.0 + dot(ray, normal), 3.0)) * exp(-beyond * 0.35);
+        }
+    }
+    result *= exp(-far * 0.09);
+
+    // The exit: a column of light, as far as it isn't behind a wall.
+    vec2 to = goal - from.xy, flatRay = ray.xy / length(ray.xy);
+    float along = dot(to, flatRay), off = abs(to.x * flatRay.y - to.y * flatRay.x);
+    if (along > 0.0 && along / length(ray.xy) < far + 0.3)
+        result += vec3(0.35, 0.8, 1.0) * (exp(-off * off * 60.0) + 0.35 * exp(-off * 5.0)) * (0.85 + 0.15 * sin(time * 3.0)) * exp(-along * 0.08);
+
+    if (acid > 0.0) { // turns the hue, more the farther it is
+        float turn = time * 0.7 + far * 0.5;
+        vec3 axis = vec3(0.57735);
+        result = mix(axis * dot(axis, result), result, cos(turn)) + cross(axis, result) * sin(turn);
+        result = max(result, 0.0) * 1.25;
+    }
+    return result;
+}
+
+void main() {
+    // Two samples per pixel, for smoother edges.
+    vec3 sum = 0.5 * (look(gl_FragCoord.xy + vec2(0.25, 0.2)) + look(gl_FragCoord.xy - vec2(0.25, 0.2)));
+    sum = 1.0 - exp(-sum * 3.6); // the brightest parts don't burn out
+    vec2 at = gl_FragCoord.xy / size - 0.5;
+    color = vec4(pow(sum, vec3(0.85)) * (1.0 - 0.7 * dot(at, at)) * fade, 1);
+}
+</script>
 <script>
-// Options come in the URL fragment: #size=...&speed=...&color=...
+// Options come in the URL fragment: #size=...&speed=...&color=...&acid=...
 const opt = new URLSearchParams(location.hash.slice(1));
 const SIZE = Math.min(40, Math.max(4, parseInt(opt.get("size")) || 12));
 const SPEED = parseFloat(opt.get("speed")) || 1;
 const HUE = opt.get("color"); // empty: random for each maze
+const ACID = opt.get("acid") === "1" ? 1 : 0;
 
 const canvas = document.querySelector("canvas");
-const ctx = canvas.getContext("2d");
-// Rendered at half resolution (one ray per column), scaled up by CSS.
-function resize() {
-    canvas.width = Math.round(innerWidth / 2);
-    canvas.height = Math.round(innerHeight / 2);
-}
+const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
 
 // --- The maze -----------------------------------------------------------------
 // A grid of blocks, 1 = wall. Cells sit at odd coordinates; the blocks
 // between two cells are opened to connect them.
-let grid, n, path, hue;
-const me = { x: 1.5, y: 1.5, angle: 0, step: 1 };
-let fade = 0; // fades in when a maze starts, out when it ends
+let grid, n, path, hue, solids;
 
 function newMaze() {
     n = 2 * SIZE + 1;
@@ -124,94 +327,194 @@ function newMaze() {
     path = [];
     for (let p = last; p; p = prev.get(`${p[0]},${p[1]}`)) path.unshift(p);
     hue = HUE ? Number(HUE) : Math.floor(Math.random() * 360);
-    // Start in the first block, already facing the second.
-    me.x = 1.5; me.y = 1.5; me.step = 1;
-    me.angle = Math.atan2(path[1][1] - path[0][1], path[1][0] - path[0][0]);
-    fade = 0;
+
+    // The solids: some on the way, one per stretch of it, the rest anywhere.
+    solids = [];
+    const place = ([x, y]) => solids.push({ x: x + 0.5, y: y + 0.5, kind: Math.floor(Math.random() * 4), there: true });
+    const some = Math.min(5, Math.floor(path.length / 14));
+    for (let i = 0; i < some; i++)
+        place(path[Math.floor(6 + (path.length - 12) * (i + 0.2 + 0.6 * Math.random()) / some)]);
+    const free = [...prev.keys()].map((k) => k.split(",").map(Number))
+        .filter((a) => !path.some((b) => a[0] === b[0] && a[1] === b[1]));
+    while (solids.length < 8 && free.length)
+        place(free.splice(Math.floor(Math.random() * free.length), 1)[0]);
+
+    walked = 1;
+    pace = roll = flips = fade = 0;
+    upload();
 }
 
 // --- Walking ------------------------------------------------------------------
-// Turns toward the next block of the path, then walks into it.
+let walked;  // blocks of the path left behind
+let pace;    // blocks per second
+let roll;    // how tilted we are: half a turn is upside down
+let flips;   // half turns asked for by the solids
+let fade;    // 0 is black
+const me = { x: 0, y: 0, angle: 0 };
+
+// Where we are after walking `at` blocks: straight from side to side of each
+// block, or in a curve where the path turns.
+function position(at) {
+    const i = Math.min(path.length - 2, Math.floor(at)), f = at - i;
+    const [a, b, c] = [path[i - 1], path[i], path[i + 1]];
+    const curve = (k) => {
+        const from = (a[k] + b[k]) / 2 + 0.5, middle = b[k] + 0.5, to = (b[k] + c[k]) / 2 + 0.5;
+        return [from * (1 - f) ** 2 + 2 * middle * f * (1 - f) + to * f * f, (middle - from) * (1 - f) + (to - middle) * f];
+    };
+    const [x, dx] = curve(0), [y, dy] = curve(1);
+    return { x, y, dx, dy, turning: a[0] !== c[0] && a[1] !== c[1] };
+}
+
+// Moves the camera there, looking a little ahead: into the curves.
+function follow() {
+    const { x, y, dx, dy } = position(walked), ahead = position(Math.min(path.length - 1.01, walked + 0.75));
+    Object.assign(me, { x, y, angle: Math.atan2(ahead.y - y + dy * 0.1, ahead.x - x + dx * 0.1) });
+}
+
 function walk(dt) {
-    if (me.step >= path.length) {
-        fade -= dt;
-        if (fade <= -1) newMaze();
+    const end = path.length - 1.3;
+    if (walked >= end) {
+        fade = Math.max(0, fade - dt);
+        if (fade === 0) newMaze();
         return;
     }
     fade = Math.min(1, fade + dt);
-    const tx = path[me.step][0] + 0.5, ty = path[me.step][1] + 0.5;
-    const want = Math.atan2(ty - me.y, tx - me.x);
-    const turn = Math.atan2(Math.sin(want - me.angle), Math.cos(want - me.angle));
-    const maxTurn = 3 * SPEED * dt;
-    if (Math.abs(turn) > 0.001) {
-        me.angle += Math.max(-maxTurn, Math.min(maxTurn, turn));
-        return;
+
+    // Upside down, or back, before going on.
+    const tilt = flips * Math.PI;
+    if (roll < tilt) {
+        roll = Math.min(tilt, roll + dt * SPEED * (0.15 + 2.4 * Math.sin(Math.PI * (1 - (tilt - roll) / Math.PI))));
+        if (roll < tilt) return;
+        pace = 0;
     }
-    const dist = Math.hypot(tx - me.x, ty - me.y), move = 2 * SPEED * dt;
-    if (dist <= move) { me.x = tx; me.y = ty; me.step++; return; }
-    me.x += (tx - me.x) / dist * move;
-    me.y += (ty - me.y) / dist * move;
+    // Slower in the curves, starting a bit earlier.
+    const wanted = position(Math.min(end, walked + 0.25)).turning ? 1.1 : 2;
+    pace += (wanted - pace) * Math.min(1, dt * 4);
+    walked = Math.min(end, walked + pace * SPEED * dt);
+    follow();
+    for (const s of solids)
+        if (s.there && Math.hypot(s.x - me.x, s.y - me.y) < 0.28) {
+            s.there = false;
+            flips++;
+        }
 }
 
 // --- Drawing ------------------------------------------------------------------
-function draw() {
-    const W = canvas.width, H = canvas.height;
-    const light = Math.max(0, fade < 0 ? 1 + fade : fade);
-    // Ceiling and floor: gradients that darken toward the horizon.
-    let g = ctx.createLinearGradient(0, 0, 0, H / 2);
-    g.addColorStop(0, `hsl(${hue + 180} 30% ${14 * light}%)`);
-    g.addColorStop(1, "#000");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H / 2);
-    g = ctx.createLinearGradient(0, H / 2, 0, H);
-    g.addColorStop(0, "#000");
-    g.addColorStop(1, `hsl(${hue} 20% ${20 * light}%)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, H / 2, W, H / 2);
+let uniforms;
 
-    const dirX = Math.cos(me.angle), dirY = Math.sin(me.angle);
-    const planeX = -dirY * 0.7, planeY = dirX * 0.7; // about a 70° field of view
-    for (let col = 0; col < W; col++) {
-        // One ray per column, stepped from block to block until it hits a wall.
-        const cam = 2 * col / W - 1;
-        const rx = dirX + planeX * cam, ry = dirY + planeY * cam;
-        let mx = Math.floor(me.x), my = Math.floor(me.y);
-        const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry);
-        const sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
-        let distX = (rx < 0 ? me.x - mx : mx + 1 - me.x) * ddx;
-        let distY = (ry < 0 ? me.y - my : my + 1 - me.y) * ddy;
-        let side;
-        do {
-            if (distX < distY) { distX += ddx; mx += sx; side = 0; }
-            else { distY += ddy; my += sy; side = 1; }
-        } while (!grid[my][mx]);
-        const dist = side ? distY - ddy : distX - ddx;
-        // Where the ray hit the wall (0-1 across the block): dark seams at
-        // the edges and in the middle draw panels on it.
-        let u = side ? me.x + dist * rx : me.y + dist * ry;
-        u -= Math.floor(u);
-        const seam = u < 0.03 || u > 0.97 || Math.abs(u - 0.5) < 0.01;
-        const h = H / dist;
-        const fog = Math.exp(-dist * 0.18) * light;
-        const lum = (side ? 34 : 48) * fog * (seam ? 0.4 : 1);
-        ctx.fillStyle = `hsl(${hue} 55% ${lum}%)`;
-        ctx.fillRect(col, (H - h) / 2, 1, h);
-    }
+// The directions of the faces of a tetrahedron (0 to 3), an octahedron (0 to
+// 7), a dodecahedron (8 to 19) and an icosahedron (0 to 7 and 20 to 31).
+function faces() {
+    const list = [], golden = (1 + Math.sqrt(5)) / 2;
+    const add = (...v) => list.push(...v.map((c) => c / Math.hypot(...v)));
+    for (const even of [1, -1])
+        for (const x of [1, -1]) for (const y of [1, -1]) add(x, y, x * y * even);
+    for (const [p, q] of [[1, golden], [1 / golden, golden]])
+        for (const a of [p, -p]) for (const b of [q, -q]) {
+            add(0, a, b);
+            add(a, b, 0);
+            add(b, 0, a);
+        }
+    return list;
 }
 
-let then = 0;
+function setup() {
+    if (!gl) throw new Error("This browser has no WebGL 2");
+    const program = gl.createProgram();
+    const vertex = "#version 300 es\nin vec2 position;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); }";
+    const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, document.getElementById("shader").textContent]]
+        .map(([type, source]) => {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+            return shader;
+        });
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(gl.getShaderInfoLog(shaders[1]) || gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    uniforms = new Proxy({}, { get: (known, name) => known[name] ??= gl.getUniformLocation(program, name) });
+    // One triangle that covers the whole screen.
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const position = gl.getAttribLocation(program, "position");
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.uniform3fv(uniforms.faces, faces());
+    gl.uniform1f(uniforms.acid, ACID);
+}
+
+// Hands a new maze to the shader.
+function upload() {
+    const blocks = Uint8Array.from(grid.flatMap((row) => [...row]), (wall) => wall * 255);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, n, n, 0, gl.RED, gl.UNSIGNED_BYTE, blocks);
+    gl.uniform1f(uniforms.hue, hue);
+    const [x, y] = path[path.length - 1];
+    gl.uniform2f(uniforms.goal, x + 0.5, y + 0.5);
+}
+
+let scale = 1; // of the resolution
+function resize() {
+    canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio * scale));
+    canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio * scale));
+}
+
+function draw(time) {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(uniforms.size, canvas.width, canvas.height);
+    gl.uniform2f(uniforms.eye, me.x, me.y);
+    gl.uniform1f(uniforms.angle, me.angle);
+    gl.uniform1f(uniforms.roll, roll);
+    gl.uniform1f(uniforms.time, time);
+    gl.uniform1f(uniforms.fade, fade);
+    const list = new Float32Array(32);
+    solids.forEach((s, i) => list.set([s.x, s.y, s.kind, s.there ? 1 : 0], i * 4));
+    gl.uniform4fv(uniforms.solids, list);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// Every 30 frames, lowers the resolution if they came slower than 30 per
+// second. The first ones (the browser starting) don't count.
+let count = 0, slow = 0;
+function adapt(ms) {
+    if (count++ < 30) return;
+    slow += ms;
+    if (count % 30) return;
+    if (slow / 30 > 34 && scale > 0.25) {
+        scale = Math.max(0.25, scale * 0.75);
+        resize();
+    }
+    slow = 0;
+}
+
+let last = 0;
 function frame(ms) {
-    walk(Math.min(0.1, (ms - then) / 1000));
-    then = ms;
-    draw();
+    const passed = last ? ms - last : 0;
+    last = ms;
+    adapt(passed);
+    walk(Math.min(0.1, passed / 1000));
+    draw(ms / 1000);
     requestAnimationFrame(frame);
 }
 
-addEventListener("resize", resize);
-resize();
-newMaze();
-requestAnimationFrame(ms => { then = ms; frame(ms); });
+try {
+    setup();
+    newMaze();
+    follow();
+    addEventListener("resize", resize);
+    resize();
+    requestAnimationFrame(frame);
+} catch (error) {
+    const pre = document.createElement("pre");
+    pre.textContent = error.message;
+    canvas.replaceWith(pre);
+}
 </script>
 EOF
 
-open_page "$page" "size=$size&speed=$speed&color=$color"
+open_page "$page" "size=$size&speed=$speed&color=$color&acid=$acid"
