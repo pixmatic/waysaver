@@ -15,6 +15,7 @@ categories = ["command-line-utilities"]
 include = [
     "/src",
     "/examples/themes",
+    "/examples/shaders",
     "/scripts/install.sh",
     "/Makefile",
     "/Cargo.lock",

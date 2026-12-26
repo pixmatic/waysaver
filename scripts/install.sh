@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs waysaver from this source tree: the binary, a systemd user service
-# (on systems with systemd) and the example themes. Build it first, as
-# yourself, not with sudo (`make` does it, with the features in config.mk):
+# (on systems with systemd), and the example themes and shaders. Build it
+# first, as yourself, not with sudo (`make` does it, with the features in
+# config.mk):
 #
 #   cargo build --release --all-features
 #
@@ -63,6 +64,7 @@ if [ -n "$PREFIX$DESTDIR$admin" ]; then
     bin=$prefix/bin
     units=$prefix/lib/systemd/user
     themes=$prefix/share/waysaver/themes
+    shaders=$prefix/share/waysaver/shaders
     autostart_dir=/etc/xdg/autostart
 else
     scope=user  # just for you
@@ -70,6 +72,7 @@ else
     bin=$HOME/.local/bin
     units=$config/systemd/user
     themes=$config/waysaver/themes
+    shaders=$config/waysaver/shaders
     autostart_dir=$config/autostart
 fi
 unit=$units/waysaver.service
@@ -128,20 +131,30 @@ fi
 install -Dm755 "$built" "$DESTDIR$bin/waysaver"
 echo "installed $DESTDIR$bin/waysaver"
 
-# The example themes. A user's copies are never overwritten: they may have
-# been edited. The system-wide ones are the installer's, so they are.
-if "$built" --help | grep -q '<theme'; then
-    blank=" blank"
-    mkdir -p "$DESTDIR$themes"
-    for theme in examples/themes/*; do
-        target=$DESTDIR$themes/${theme##*/}
+# install_examples MODE DIR FILE...: copies the files into DIR. A user's
+# copies are never overwritten: they may have been edited. The system-wide
+# ones are the installer's, so they are.
+install_examples() {
+    mode=$1 dir=$DESTDIR$2
+    shift 2
+    mkdir -p "$dir"
+    for file in "$@"; do
+        target=$dir/${file##*/}
         if [ "$scope" = user ] && [ -e "$target" ]; then
             echo "kept    $target (already there)"
         else
-            install -m755 "$theme" "$target"
+            install -m"$mode" "$file" "$target"
             echo "installed $target"
         fi
     done
+}
+
+# The example themes.
+if "$built" --help | grep -q '<theme'; then
+    blank=" blank"
+    install_examples 755 "$themes" examples/themes/*
+    # What the shaders theme shows, with their credits.
+    install_examples 644 "$shaders" examples/shaders/*
 else
     blank=  # built without the theme feature: no <theme> argument
 fi

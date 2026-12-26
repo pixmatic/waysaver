@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+THEME_NAME="Shaders"
+THEME_DESCRIPTION="28 GLSL shaders from Shadertoy (oceans, stars, fire, neon...), one at random or by name."
+THEME_VERSION="1.0"
+THEME_REQUIRES="google-chrome-stable|chromium|firefox"
+THEME_USAGE="shaders [--speed N] [--scale N|auto] [NAME|FILE.frag|random]"
+
+# Options:
+#   --speed N    animation speed, e.g. 0.5 (slower) or 2 (faster); default 1
+#   --scale N    internal resolution, from 0.1 to 1 (the full one). Lower is
+#                lighter on the GPU. Default "auto": starts at 1 and goes down
+#                while the animation isn't smooth
+#   NAME         a shader of the shaders directory, without ".frag"; a wrong
+#                name lists them all. Default "random": another one each time
+#   FILE.frag    any other shader, by its path (with a "/")
+#
+# Example: waysaver 300 shaders --speed 0.5 prococean
+#
+# The shaders are looked up in ~/.config/waysaver/shaders, in the "shaders"
+# directory next to this theme's one, and in the system-wide ones. Put yours
+# there too: code from the "Image" tab of shadertoy.com works as is, if it
+# doesn't use textures or sound. Two marker lines, on their own, split a file:
+#   //! buffer    what follows is "Buffer A", which the image reads as iChannel0
+#   //! variant   what follows is another version; one is picked at random
+#
+# They run in a WebGL page (no libraries, no network), written to the cache
+# directory and opened in a kiosk-mode browser. See README.md in the shaders
+# directory for their authors and licenses.
+
+fail() { echo "$0: $*" >&2; exit 2; }
+
+speed=1 scale=auto
+while (($#)); do
+    case $1 in
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
+        --scale) scale=${2:-}; shift 2 || fail "--scale needs a value" ;;
+        --) shift; break ;;
+        -*) fail "unknown option: $1" ;;
+        *) break ;;
+    esac
+done
+(($# <= 1)) || fail "only one shader can be given"
+want=${1:-random}
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
+[[ $scale =~ ^(auto|0?\.[1-9][0-9]*|1(\.0+)?)$ ]] || fail "--scale must be auto or a number from 0.1 to 1"
+
+# Every shader available, by name. The first directory that has it wins.
+declare -A shaders
+dirs=("${XDG_CONFIG_HOME:-$HOME/.config}/waysaver/shaders" "$(dirname "$(realpath "$0")")/../shaders")
+IFS=: read -ra data <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+for dir in "${dirs[@]}" "${data[@]/%//waysaver/shaders}"; do
+    for file in "$dir"/*.frag; do
+        name=${file##*/} name=${name%.frag}
+        [[ -r $file && -z ${shaders[$name]:-} ]] && shaders[$name]=$file
+    done
+done
+
+if [[ $want == */* ]]; then
+    shader=$want
+    [[ -f $shader && -r $shader ]] || fail "can't read $shader"
+else
+    ((${#shaders[@]})) || fail "no shaders found; copy examples/shaders to ${dirs[0]}"
+    names=("${!shaders[@]}")
+    [[ $want == random ]] && want=${names[RANDOM % ${#names[@]}]}
+    shader=${shaders[$want]:-}
+    [[ -n $shader ]] || fail "unknown shader: $want (available: $(printf '%s\n' "${names[@]}" | sort | paste -sd ' '))"
+fi
+echo "shader: $shader" # shown in waysaver's debug log
+
+# Opens the page file $1 with the URL fragment $2 (the options) in the first
+# browser found, in kiosk mode. Each monitor gets its own browser profile, so
+# the page isn't handed over to a browser that is already open (the process
+# would exit at once).
+open_page() {
+    local url="file://$1#$2" profile
+    profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
+    if browser=$(command -v google-chrome-stable || command -v chromium); then
+        exec "$browser" --kiosk --no-first-run --no-default-browser-check --ozone-platform=wayland \
+            --user-data-dir="$profile/chrome" "$url"
+    elif command -v firefox >/dev/null; then
+        mkdir -p "$profile/firefox"
+        # A new profile would open the privacy notice in another tab.
+        printf 'user_pref("%s", %s);\n' \
+            datareporting.policy.dataSubmissionPolicyBypassNotification true \
+            datareporting.healthreport.uploadEnabled false \
+            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
+        exec firefox --kiosk --new-instance --profile "$profile/firefox" "$url"
+    fi
+    echo "$0: Chrome, Chromium or Firefox is required" >&2
+    exit 1
+}
+
+# One page per monitor: each may be showing a different shader. The shader
+# goes inside it, since a file:// page can't read other files.
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/shaders-${WAYSAVER_OUTPUT:-screen}.html
+mkdir -p "${page%/*}"
+{
+cat <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>shaders</title>
+<style>html, body { margin: 0; height: 100%; background: #000; color: #888; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% } pre { padding: 2em }</style>
+<canvas></canvas>
+<script type="x-shader" id="source">
+EOF
+cat "$shader"
+cat <<'EOF'
+</script>
+<script>
+// Options come in the URL fragment: #speed=...&scale=...
+const opt = new URLSearchParams(location.hash.slice(1));
+const SPEED = parseFloat(opt.get("speed")) || 1;
+const AUTO = !parseFloat(opt.get("scale"));
+let scale = AUTO ? 1 : parseFloat(opt.get("scale"));
+
+// The file: variants (one is picked), each an image and maybe a buffer.
+const variants = document.getElementById("source").textContent.split(/^\/\/! variant$/m);
+const [image, buffer] = variants[Math.floor(Math.random() * variants.length)].split(/^\/\/! buffer$/m);
+
+const canvas = document.querySelector("canvas");
+const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+
+// What shadertoy.com puts around each shader.
+const VERTEX = `#version 300 es
+in vec2 position;
+void main() { gl_Position = vec4(position, 0.0, 1.0); }`;
+const HEAD = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec3 iResolution;
+uniform float iTime, iTimeDelta, iFrameRate;
+uniform int iFrame;
+uniform vec4 iMouse, iDate;
+uniform vec3 iChannelResolution[4];
+uniform sampler2D iChannel0, iChannel1, iChannel2, iChannel3;
+out vec4 waysaverColor;
+#line 1
+`;
+const TAIL = `
+void main() {
+    vec4 color = vec4(0.0, 0.0, 0.0, 1.0);
+    mainImage(color, gl_FragCoord.xy);
+    waysaverColor = vec4(color.rgb, 1.0);
+}`;
+
+function compile(source) {
+    const program = gl.createProgram();
+    const shaders = [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, HEAD + source + TAIL]].map(([type, text]) => {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, text);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+        return shader;
+    });
+    gl.bindAttribLocation(program, 0, "position");
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(gl.getShaderInfoLog(shaders[1]) || gl.getProgramInfoLog(program));
+    const uniforms = {};
+    for (const name of ["iResolution", "iTime", "iTimeDelta", "iFrameRate", "iFrame", "iDate", "iChannelResolution"])
+        uniforms[name] = gl.getUniformLocation(program, name);
+    return { program, uniforms };
+}
+
+function newTexture() {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                                [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, key, value);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return texture;
+}
+
+let imagePass, bufferPass, black, target, framebuffer;
+
+function setup() {
+    if (!gl) throw new Error("This browser has no WebGL 2");
+    imagePass = compile(image);
+    if (buffer) bufferPass = compile(buffer);
+    // One triangle that covers the whole screen.
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    black = newTexture(); // what the unused iChannels read
+    if (buffer) {
+        target = newTexture();
+        framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    }
+    resize();
+}
+
+function resize() {
+    canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio * scale));
+    canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio * scale));
+    if (target) {
+        gl.bindTexture(gl.TEXTURE_2D, target);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+}
+
+function draw({ program, uniforms }, output, input, time, delta, count) {
+    const { width, height } = canvas;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, output);
+    gl.bindTexture(gl.TEXTURE_2D, input);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(program);
+    const now = new Date();
+    gl.uniform3f(uniforms.iResolution, width, height, 1);
+    gl.uniform1f(uniforms.iTime, time);
+    gl.uniform1f(uniforms.iTimeDelta, delta);
+    gl.uniform1f(uniforms.iFrameRate, delta ? 1 / delta : 60);
+    gl.uniform1i(uniforms.iFrame, count);
+    gl.uniform4f(uniforms.iDate, now.getFullYear(), now.getMonth(), now.getDate(),
+                 now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds());
+    gl.uniform3f(uniforms.iChannelResolution, width, height, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// --scale auto: every 30 frames, lowers the resolution if they came slower
+// than 30 per second. The first ones (the browser starting) don't count.
+let slow = 0;
+function adapt(count, ms) {
+    if (count < 30) return;
+    slow += ms;
+    if (count % 30 !== 29) return;
+    if (slow / 30 > 34 && scale > 0.25) {
+        scale = Math.max(0.25, scale * 0.75);
+        resize();
+    }
+    slow = 0;
+}
+
+let time = 0, last = 0, count = 0;
+function frame(ms) {
+    const delta = last ? ms - last : 0;
+    last = ms;
+    if (AUTO) adapt(count, delta);
+    time += delta / 1000 * SPEED;
+    if (bufferPass) draw(bufferPass, framebuffer, black, time, delta / 1000 * SPEED, count);
+    draw(imagePass, null, target || black, time, delta / 1000 * SPEED, count);
+    count++;
+    requestAnimationFrame(frame);
+}
+
+try {
+    setup();
+    addEventListener("resize", resize);
+    requestAnimationFrame(frame);
+} catch (error) {
+    // A shader of your own that doesn't compile: say why, on the screen.
+    const pre = document.createElement("pre");
+    pre.textContent = error.message;
+    canvas.replaceWith(pre);
+}
+</script>
+EOF
+} > "$page"
+
+open_page "$page" "speed=$speed&scale=$scale"

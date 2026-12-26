@@ -122,6 +122,8 @@ run maze3d            "$BROWSER"    maze3d       --size 6 --speed 1.5 --color 30
 run pipes3d           "$PYGAME"     pipes3d      --speed 30 --background 0a1020
 run shader            glslViewer    shader
 run shadertoy         "$BROWSER"    shadertoy
+run shaders           "$BROWSER"    shaders      --speed 0.5 prococean
+run shaders-random    "$BROWSER"    shaders
 
 # Web pages, with each browser
 run web               "$BROWSER"    web
