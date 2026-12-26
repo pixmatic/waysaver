@@ -124,6 +124,8 @@ run shader            glslViewer    shader
 run shadertoy         "$BROWSER"    shadertoy
 run shaders           "$BROWSER"    shaders      --speed 0.5 prococean
 run shaders-random    "$BROWSER"    shaders
+run classics          "$BROWSER"    classics     --color gold --background "#102030" xspirograph
+run classics-random   "$BROWSER"    classics
 
 # Web pages, with each browser
 run web               "$BROWSER"    web

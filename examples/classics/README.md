@@ -1,0 +1,42 @@
+# Classics
+
+What the [`classics`](../themes/classics) theme shows: classic hacks from [XScreenSaver](https://www.jwz.org/xscreensaver/) (version 6.17), ported from C to JavaScript.
+
+```sh
+waysaver 300 classics                 # another one each time
+waysaver 300 classics xspirograph     # by name
+```
+
+| Name | What it draws | Original by |
+|---|---|---|
+| `binaryring` | Thousands of particles leaving a ring, eaten away and drawn again | J. Tarbell, Emilio Del Tessandoro |
+| `hexadrop` | A grid of hexagons, triangles, squares or octagons that keep dropping out | Jamie Zawinski |
+| `substrate` | Lines that grow like cracks, with watercolor-like sand between them | J. Tarbell, Mike Kershaw |
+| `truchet` | Mazes of arcs or diagonals, made of tiles turned at random | Adrian Likins |
+| `unknownpleasures` | The pulses of a pulsar, as on the cover of the Joy Division album | Jamie Zawinski |
+| `xspirograph` | Figures of a toy spirograph | Rohit Singh |
+
+Each file starts with the original's copyright and permission notice, which also applies to the port.
+
+## Writing one
+
+A file `NAME.js` in `~/.config/waysaver/classics/` defines `start(screen)`. It gets the canvas and returns a function that draws what happens in some seconds; that one is called for every frame. `start` is called again if the window changes size.
+
+```js
+function start({ ctx, width, height, color, rand }) {
+    let x = 0;
+    return (seconds) => {
+        x = (x + 200 * seconds) % width;
+        ctx.fillStyle = color || "white";
+        ctx.fillRect(x, rand(height), 4, 4);
+    };
+}
+```
+
+- `ctx`, `width`, `height`: the canvas, in pixels. `unit` is 1 on a screen 1080 pixels high, to size things alike on any other.
+- `color`, `background`: the options' values, or empty.
+- `rand(n)`, `int(n)`, `pick(list)`: a random number up to `n`, a random integer below `n`, a random element.
+- `rgb(color)`: a CSS color as `[r, g, b]`.
+- `every(rate, step)`: a frame function that calls `step()` that many times per second.
+- `pixels(ctx, background)`: for blending single pixels quickly; see `substrate.js`.
+- `start.resolution = 1080`: optional, the most pixels wanted on the short side.

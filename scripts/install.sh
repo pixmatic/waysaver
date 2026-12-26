@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs waysaver from this source tree: the binary, a systemd user service
-# (on systems with systemd), and the example themes and shaders. Build it
-# first, as yourself, not with sudo (`make` does it, with the features in
-# config.mk):
+# (on systems with systemd), and the example themes, with the shaders and
+# classics they show. Build it first, as yourself, not with sudo (`make` does
+# it, with the features in config.mk):
 #
 #   cargo build --release --all-features
 #
@@ -65,6 +65,7 @@ if [ -n "$PREFIX$DESTDIR$admin" ]; then
     units=$prefix/lib/systemd/user
     themes=$prefix/share/waysaver/themes
     shaders=$prefix/share/waysaver/shaders
+    classics=$prefix/share/waysaver/classics
     autostart_dir=/etc/xdg/autostart
 else
     scope=user  # just for you
@@ -73,6 +74,7 @@ else
     units=$config/systemd/user
     themes=$config/waysaver/themes
     shaders=$config/waysaver/shaders
+    classics=$config/waysaver/classics
     autostart_dir=$config/autostart
 fi
 unit=$units/waysaver.service
@@ -153,8 +155,9 @@ install_examples() {
 if "$built" --help | grep -q '<theme'; then
     blank=" blank"
     install_examples 755 "$themes" examples/themes/*
-    # What the shaders theme shows, with their credits.
+    # What the shaders and classics themes show, with their credits.
     install_examples 644 "$shaders" examples/shaders/*
+    install_examples 644 "$classics" examples/classics/*
 else
     blank=  # built without the theme feature: no <theme> argument
 fi

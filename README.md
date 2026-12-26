@@ -75,7 +75,7 @@ make install                  # or: scripts/install.sh
 | Binary | `/usr/local/bin/waysaver` | `~/.local/bin/waysaver` |
 | systemd user service | `/usr/local/lib/systemd/user/waysaver.service` | `~/.config/systemd/user/waysaver.service` |
 | Example themes | `/usr/local/share/waysaver/themes/` | `~/.config/waysaver/themes/` (your edited copies are kept) |
-| Shaders, for the `shaders` theme | `/usr/local/share/waysaver/shaders/` | `~/.config/waysaver/shaders/` (likewise) |
+| What the `shaders` and `classics` themes show | `/usr/local/share/waysaver/shaders/`, `classics/` | `~/.config/waysaver/shaders/`, `classics/` (likewise) |
 | Enabled | for every user, by the script: `systemctl --global enable waysaver` | by you: `systemctl --user enable --now waysaver` |
 
 The service is a **user** service in both cases: a screensaver must run inside each user's graphical session, which a system service can't reach.
@@ -177,7 +177,7 @@ This repository ships ready-made themes in [`examples/themes/`](examples/themes)
 ```sh
 mkdir -p ~/.config/waysaver/themes
 cp examples/themes/* ~/.config/waysaver/themes/
-cp -r examples/shaders ~/.config/waysaver/    # for the `shaders` theme
+cp -r examples/shaders examples/classics ~/.config/waysaver/    # for the themes with those names
 
 waysaver 300 matrix
 ```
@@ -202,11 +202,12 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `shader` | A GLSL fragment shader (a plasma one by default) | file | glslViewer |
 | `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | a browser¹ |
 | `shaders` | 28 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | a browser¹ |
+| `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | a browser¹ |
 | `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | mpv |
 | `web` | Any web page, e.g. your own HTML5 screensaver | `--browser`, URL | a browser¹ |
 | `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, ffmpeg, mpv |
 
-¹ Chrome, Chromium or Firefox. The 3D pages and `shaders` are plain HTML and JavaScript, with no libraries and no network access.
+¹ Chrome, Chromium or Firefox. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
 ² On Wayland only the compositor sees other windows, so a *live* blur is impossible. `blur` takes a snapshot with `grim`, which needs the wlr-screencopy protocol (labwc, Sway, Hyprland, river, niri...; not KDE).
 
 ### Customizing a theme
@@ -223,6 +224,7 @@ waysaver 300 text3d --font "DejaVu Serif" --color gold --background "#102030" He
 waysaver 300 maze3d --size 20 --speed 0.7 --color 30
 waysaver 300 pipes3d --speed 30 --pipes 20
 waysaver 300 shaders --speed 0.5 prococean
+waysaver 300 classics --color gold --background "#102030" xspirograph
 waysaver 300 video --image-time 30 ~/Pictures/wallpapers ~/Videos/nature
 waysaver 300 blur --dim 40 70
 ```
@@ -386,4 +388,4 @@ To also see every Wayland message, run it with `WAYLAND_DEBUG=1`.
 
 waysaver, including the example themes and scripts, is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [`LICENSE`](LICENSE).
 
-The shaders in [`examples/shaders/`](examples/shaders/README.md) are the work of their authors and keep their own licenses (CC0, MIT or the author's permission).
+The shaders in [`examples/shaders/`](examples/shaders/README.md) are the work of their authors and keep their own licenses (CC0, MIT or the author's permission). The [`examples/classics/`](examples/classics/README.md) are ported from XScreenSaver, and each file carries the original's permission notice.
