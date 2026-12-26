@@ -1,0 +1,408 @@
+#!/usr/bin/env bash
+THEME_NAME="3D Matrix"
+THEME_DESCRIPTION="The Matrix rain in 3D: columns at different distances, drifting towards you."
+THEME_VERSION="1.0"
+THEME_REQUIRES="google-chrome-stable|chromium|firefox"
+THEME_USAGE="matrix3d [--mode MODE] [--color COLOR] [--background COLOR] [--speed N] [--density N] [--clock] [--knock]"
+
+# Options:
+#   --mode MODE         matrix, binary, hex or dna; default matrix
+#   --color COLOR       a CSS color (red, #3cf...); default #00e84a, a green
+#   --background COLOR  a CSS color; default black
+#   --speed N           e.g. 0.5 (slower) or 2 (faster); default 1
+#   --density N         how many columns, from 0.1 to 5; default 1
+#   --clock             the time appears hidden in the rain, now and then
+#   --knock             starts with a message for you
+#
+# Example: waysaver 300 matrix3d --color "#3cf" --mode hex --clock
+#
+# A lighter one, flat and in a terminal: matrix.
+#
+# The scene follows the ideas of XScreenSaver's GLMatrix, by Jamie Zawinski,
+# with code of its own. The page is plain HTML and JavaScript (WebGL, no
+# libraries, no network), written to the cache directory and opened in a
+# kiosk-mode browser. The characters are taken from the installed fonts: with
+# no Japanese one, it uses Greek and Cyrillic letters instead.
+
+fail() { echo "$0: $*" >&2; exit 2; }
+
+mode=matrix color="#00e84a" background=black speed=1 density=1 clock=0 knock=0
+while (($#)); do
+    case $1 in
+        --mode) mode=${2:-}; shift 2 || fail "--mode needs a value" ;;
+        --color) color=${2:-}; shift 2 || fail "--color needs a value" ;;
+        --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
+        --density) density=${2:-}; shift 2 || fail "--density needs a value" ;;
+        --clock) clock=1; shift ;;
+        --knock) knock=1; shift ;;
+        *) fail "unknown option: $1" ;;
+    esac
+done
+[[ $mode =~ ^(matrix|binary|hex|dna)$ ]] || fail "--mode must be matrix, binary, hex or dna"
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
+[[ $density =~ ^(0?\.[1-9][0-9]*|[1-4](\.[0-9]+)?|5(\.0+)?)$ ]] || fail "--density must be a number from 0.1 to 5"
+
+# Percent-encodes $1 for a URL (byte by byte, so UTF-8 text survives).
+urlencode() {
+    local LC_ALL=C s=$1 i c out=
+    for ((i = 0; i < ${#s}; i++)); do
+        c=${s:i:1}
+        case $c in
+            [a-zA-Z0-9.~_-]) out+=$c ;;
+            *) printf -v c '%%%02X' "'$c"; out+=$c ;;
+        esac
+    done
+    printf '%s' "$out"
+}
+
+# Opens the page file $1 with the URL fragment $2 (the options) in the first
+# browser found, in kiosk mode. Each monitor gets its own browser profile, so
+# the page isn't handed over to a browser that is already open (the process
+# would exit at once).
+open_page() {
+    local url="file://$1#$2" profile
+    profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
+    if browser=$(command -v google-chrome-stable || command -v chromium); then
+        exec "$browser" --kiosk --no-first-run --no-default-browser-check --ozone-platform=wayland \
+            --user-data-dir="$profile/chrome" "$url"
+    elif command -v firefox >/dev/null; then
+        mkdir -p "$profile/firefox"
+        # A new profile would open the privacy notice in another tab.
+        printf 'user_pref("%s", %s);\n' \
+            datareporting.policy.dataSubmissionPolicyBypassNotification true \
+            datareporting.healthreport.uploadEnabled false \
+            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
+        exec firefox --kiosk --new-instance --profile "$profile/firefox" "$url"
+    fi
+    echo "$0: Chrome, Chromium or Firefox is required" >&2
+    exit 1
+}
+
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/matrix3d.html
+mkdir -p "${page%/*}"
+cat > "$page" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>matrix3d</title>
+<style>html, body { margin: 0; height: 100%; background: #000; color: #888; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% } pre { padding: 2em }
+#message { position: fixed; inset: 0; margin: 0; padding: 12vh 8vw; font: 3.4vh monospace; text-shadow: 0 0 0.6em }</style>
+<canvas></canvas>
+<script>
+// Options come in the URL fragment: #mode=...&color=...&speed=...
+const opt = new URLSearchParams(location.hash.slice(1));
+const SPEED = parseFloat(opt.get("speed")) || 1;
+const DENSITY = parseFloat(opt.get("density")) || 1;
+const CLOCK = opt.get("clock") === "1", KNOCK = opt.get("knock") === "1";
+
+// The arena, in characters. The camera looks from z = CAMERA towards z = 0.
+const ROWS = 70;              // characters per column
+const FAR = -20, NEAR = 7;    // where columns appear
+const CAMERA = 25;
+const GLASS = 23;             // where they hit the screen and vanish
+const FADING = 16;            // and start to fade
+const WAVE = 22;              // characters between waves of brightness
+const VIEW = Math.tan(40 * Math.PI / 180); // half of the vertical field of view
+
+const rand = (n) => Math.random() * n;
+const int = (n) => Math.floor(Math.random() * n);
+const pick = (list) => list[int(list.length)];
+const bell = (n) => (rand(n) + rand(n) + rand(n)) / 3; // more often near the middle
+
+const canvas = document.querySelector("canvas");
+const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+
+function rgb(color) {
+    if (!CSS.supports("color", color)) throw new Error(`Not a color: ${color}`);
+    const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((c) => c / 255);
+}
+
+// --- The characters -------------------------------------------------------------
+const CELL = 96, ACROSS = 16; // each one's size in the texture, and how many per row
+const FONT = `bold ${CELL * 0.62}px "Noto Sans Mono CJK JP", "Noto Sans CJK JP", "IPAGothic", monospace`;
+
+// Whether the fonts have a character: it looks different from one that no font has.
+function exists(char) {
+    const drawing = (text) => {
+        const ctx = new OffscreenCanvas(CELL, CELL).getContext("2d");
+        ctx.font = FONT;
+        ctx.fillText(text, 10, CELL * 0.8);
+        return ctx.getImageData(0, 0, CELL, CELL).data.join();
+    };
+    // Missing ones may show their code, so two must differ from each other too.
+    return drawing(char) !== drawing("\u{10FFFE}") && drawing(char) !== drawing("");
+}
+
+const DIGITS = "0123456789", CLOCK_CHARS = DIGITS + ":";
+const LETTERS = {
+    matrix: () => DIGITS + (exists("ｱ") && exists("ﾎ") ? "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾅﾆﾇﾈﾊﾋﾎﾏﾐﾑﾒﾓﾔﾕﾗﾘﾜ" : "ΓΔΘΛΞΠΣΦΨΩБГДЖЗИЛЦЧШЭЮЯ") + "=*+<>",
+    binary: () => "01",
+    hex: () => DIGITS + "ABCDEF",
+    dna: () => "ACGT",
+}[opt.get("mode") || "matrix"]();
+const CHARS = [...LETTERS, ...CLOCK_CHARS]; // the clock's come last, not mirrored
+
+// Draws every character in a texture: red is the character, green its glow.
+function atlas() {
+    const down = Math.ceil(CHARS.length / ACROSS);
+    const ctx = new OffscreenCanvas(ACROSS * CELL, down * CELL).getContext("2d");
+    // Opaque: with transparency, WebGL would get the glow at its full color.
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.font = FONT;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    CHARS.forEach((char, i) => {
+        ctx.save();
+        ctx.translate((i % ACROSS + 0.5) * CELL, (Math.floor(i / ACROSS) + 0.53) * CELL);
+        if (i < LETTERS.length && LETTERS.length > 16) ctx.scale(-1, 1); // backwards, as in the film
+        ctx.fillStyle = "#f00";
+        ctx.fillText(char, 0, 0);
+        ctx.fillStyle = "#0f0";
+        ctx.filter = `blur(${CELL / 9}px)`;
+        ctx.fillText(char, 0, 0);
+        ctx.restore();
+    });
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ctx.canvas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    return down;
+}
+
+// --- The columns ----------------------------------------------------------------
+// Each one reveals its characters as its head falls, then erases them from the
+// top, while it comes closer.
+class Column {
+    constructor(midway) {
+        this.reset();
+        if (midway) { // the rain has been falling for a while
+            this.z += rand(GLASS - this.z) * 0.6;
+            this.erasing = rand(1) < 0.4;
+            this.head = rand(ROWS);
+        }
+    }
+
+    reset() {
+        this.z = NEAR - rand(NEAR - FAR);
+        // As far to the sides as the screen shows at that distance.
+        this.x = (rand(2) - 1) * (CAMERA - this.z) * VIEW * canvas.width / canvas.height * 1.15;
+        this.top = ROWS / 2 + rand(1);
+        this.closer = bell(0.9) + 0.1; // per second
+        this.fall = 4 + bell(14);      // characters per second
+        this.head = 0;
+        this.erasing = false;
+        this.wave = rand(WAVE);
+        this.waveSpeed = 5 + rand(14);
+        this.next = 0;                 // when the restless ones change
+        this.chars = Array.from({ length: ROWS }, () => int(7) ? int(LETTERS.length) : -1); // some gaps
+        this.restless = Array.from({ length: ROWS }, () => int(20) === 0);
+        this.bright = new Set();
+        this.lead = int(LETTERS.length);
+        if (CLOCK && int(5) === 0) {
+            const now = new Date(), time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
+            const from = 8 + int(ROWS - 26);
+            [...time].forEach((char, i) => {
+                this.chars[from + i] = LETTERS.length + CLOCK_CHARS.indexOf(char);
+                this.restless[from + i] = false;
+                this.bright.add(from + i);
+            });
+        }
+    }
+
+    move(seconds) {
+        this.z += this.closer * seconds;
+        this.head += this.fall * seconds * (this.erasing ? 0.6 : 1);
+        this.wave += this.waveSpeed * seconds;
+        if (this.head > ROWS) {
+            if (this.erasing) return this.reset();
+            this.erasing = true;
+            this.head = 0;
+        }
+        if (this.z > GLASS) return this.reset();
+        if ((this.next -= seconds) < 0) {
+            this.next = 0.05 + rand(0.08);
+            this.lead = int(LETTERS.length);
+            this.restless.forEach((is, i) => { if (is) this.chars[i] = int(LETTERS.length); });
+            const i = int(ROWS); // and any other, from time to time
+            if (int(4) === 0 && this.chars[i] >= 0 && !this.bright.has(i)) this.chars[i] = int(LETTERS.length);
+        }
+    }
+
+    // Adds what is seen of it to the list: x, y, z, character, brightness, white.
+    show(list) {
+        const depth = 0.18 + 0.82 * Math.min(1, (this.z - FAR) / (GLASS - FAR) * 1.3);
+        const glass = this.z > FADING ? 1 - (this.z - FADING) / (GLASS - FADING) : 1;
+        const light = depth * glass;
+        for (let i = 0; i < ROWS; i++) {
+            const char = this.chars[i];
+            if (char < 0 || (i < this.head) === this.erasing) continue;
+            const wave = (((i - this.wave) % WAVE) + WAVE) % WAVE / WAVE;
+            const bright = this.bright.has(i);
+            // The ones just revealed are still lit by the head.
+            const fresh = this.erasing ? 0 : Math.max(0, 1 - (this.head - i) / 5);
+            list.push(this.x, this.top - i, this.z, char,
+                      light * (bright ? 1.5 : 0.25 + 0.75 * wave * wave + 0.5 * fresh + (this.restless[i] ? 0.2 : 0)),
+                      bright ? 0.45 : fresh * 0.35);
+        }
+        if (!this.erasing) list.push(this.x, this.top - this.head, this.z, this.lead, light * 1.6, 0.85);
+    }
+}
+
+// --- The camera -----------------------------------------------------------------
+// It looks from one of these angles, in degrees, and moves to another from time
+// to time; straight ahead more often.
+const ANGLES = [[0, 0], [0, 0], [0, 0], [0, -18], [0, 18], [20, 0], [-20, 0], [18, 16], [-18, 16], [18, -16], [-18, -16], [9, 0], [-9, 0]];
+const look = { from: [0, 0], to: [0, 0], time: 0, wait: 12 };
+
+function turn(seconds) {
+    look.time += seconds;
+    if (look.time > look.wait + 10) Object.assign(look, { from: look.to, to: pick(ANGLES), time: 0, wait: 6 + rand(14) });
+    const done = Math.min(1, Math.max(0, look.time - look.wait) / 10), eased = 0.5 - 0.5 * Math.cos(Math.PI * done);
+    return look.from.map((from, i) => (from + (look.to[i] - from) * eased) * Math.PI / 180);
+}
+
+// --- Drawing --------------------------------------------------------------------
+const VERTEX = `#version 300 es
+in vec2 corner;            // of the character, 0 to 1
+in vec4 place;             // x, y, z and which one
+in vec2 light;             // brightness and how white
+uniform vec2 angle, view;
+uniform vec2 cells;        // of the texture
+uniform float camera;
+out vec2 at;
+out vec2 lit;
+void main() {
+    vec3 p = place.xyz + vec3((corner - 0.5) * 1.5, 0); // the glow needs room
+    vec2 c = cos(angle), s = sin(angle);
+    p.xz = vec2(p.x * c.y + p.z * s.y, p.z * c.y - p.x * s.y);
+    p.yz = vec2(p.y * c.x - p.z * s.x, p.z * c.x + p.y * s.x);
+    float away = camera - p.z;
+    gl_Position = vec4(p.xy * view, 0.0, max(away, 0.01));
+    if (away < 0.5) gl_Position = vec4(2, 2, 2, 1);
+    at = (vec2(mod(place.w, cells.x), floor(place.w / cells.x)) + vec2(corner.x, 1.0 - corner.y)) / cells;
+    lit = light;
+}`;
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D chars;
+uniform vec3 tint;
+in vec2 at;
+in vec2 lit;
+out vec4 color;
+void main() {
+    vec2 ink = texture(chars, at).rg;
+    vec3 body = mix(tint, vec3(1), lit.y) * ink.r;
+    color = vec4((body + tint * ink.g * 0.9) * lit.x, 1);
+}`;
+
+const columns = [];
+let angle, view, instances;
+
+function setup() {
+    if (!gl) throw new Error("This browser has no WebGL 2");
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    gl.useProgram(program);
+    angle = gl.getUniformLocation(program, "angle");
+    view = gl.getUniformLocation(program, "view");
+    gl.uniform2f(gl.getUniformLocation(program, "cells"), ACROSS, atlas());
+    gl.uniform1f(gl.getUniformLocation(program, "camera"), CAMERA);
+    gl.uniform3fv(gl.getUniformLocation(program, "tint"), rgb(opt.get("color") || "#00e84a"));
+    gl.clearColor(...rgb(opt.get("background") || "black"), 1);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE); // light adds up, so the order doesn't matter
+
+    // One square, drawn once per character with its own data.
+    const attribute = (name, size, stride, offset, each) => {
+        const location = gl.getAttribLocation(program, name);
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+        gl.vertexAttribDivisor(location, each);
+    };
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    attribute("corner", 2, 0, 0, 0);
+    instances = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+    attribute("place", 4, 24, 0, 1);
+    attribute("light", 2, 24, 16, 1);
+}
+
+function resize() {
+    canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio));
+    canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(view, canvas.height / canvas.width / VIEW, 1 / VIEW);
+}
+
+let last = 0;
+function frame(ms) {
+    const seconds = Math.min(0.1, last ? (ms - last) / 1000 : 0) * SPEED;
+    last = ms;
+    gl.uniform2fv(angle, turn(seconds));
+    const list = [];
+    for (const column of columns) {
+        column.move(seconds);
+        column.show(list);
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STREAM_DRAW);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, list.length / 6);
+    requestAnimationFrame(frame);
+}
+
+// --- The message ----------------------------------------------------------------
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function knock() {
+    const message = document.createElement("pre");
+    message.id = "message";
+    message.style.color = opt.get("color") || "#00e84a";
+    document.body.style.background = opt.get("background") || "black";
+    canvas.hidden = true;
+    document.body.append(message);
+    await sleep(1500);
+    for (const line of ["Wake up, Neo...", "The Matrix has you...", "Follow the white rabbit.", "Knock, knock, Neo."]) {
+        const typed = !line.startsWith("Knock"); // that one appears at once
+        for (let i = typed ? 1 : line.length; i <= line.length; i++) {
+            message.textContent = line.slice(0, i) + "█";
+            await sleep(60 + rand(140));
+        }
+        await sleep(2200);
+        message.textContent = "█";
+        await sleep(700);
+    }
+    message.remove();
+    canvas.hidden = false;
+}
+
+async function start() {
+    setup();
+    if (KNOCK) await knock();
+    resize();
+    addEventListener("resize", resize);
+    for (let i = 0; i < 130 * DENSITY; i++) columns.push(new Column(!KNOCK));
+    requestAnimationFrame(frame);
+}
+start().catch((error) => {
+    const pre = document.createElement("pre");
+    pre.textContent = error.message;
+    document.body.replaceChildren(pre);
+});
+</script>
+EOF
+
+open_page "$page" "mode=$mode&color=$(urlencode "$color")&background=$(urlencode "$background")&speed=$speed&density=$density&clock=$clock&knock=$knock"

@@ -197,8 +197,9 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `mandelbrot` | An endless zoom into the Mandelbrot set | | ffplay |
 | `life` | Conway's Game of Life | `--color`, `--background` | ffplay |
 | `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | a browser¹ |
-| `maze3d` | A walk through a random 3D maze | `--size`, `--speed`, `--color` | a browser¹ |
-| `pipes3d` | 3D pipes growing until they fill the screen | `--speed`, `--pipes`, `--size`, `--background` | python, pygame |
+| `maze3d` | A walk through a random 3D maze, sometimes upside down | `--size`, `--speed`, `--color`, `--acid` | a browser¹ |
+| `matrix3d` | The Matrix rain in 3D | `--mode`, `--color`, `--background`, `--speed`, `--density`, `--clock`, `--knock` | a browser¹ |
+| `pipes3d` | 3D pipes growing until they fill the screen, with valves and gauges | `--speed`, `--pipes`, `--size`, `--background` | python, pygame |
 | `shader` | A GLSL fragment shader (a plasma one by default) | file | glslViewer |
 | `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | a browser¹ |
 | `shaders` | 28 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | a browser¹ |
@@ -222,6 +223,7 @@ waysaver 300 bonsai --message "Out for lunch"
 waysaver 300 life --color ff8800 --background 100800
 waysaver 300 text3d --font "DejaVu Serif" --color gold --background "#102030" Hello
 waysaver 300 maze3d --size 20 --speed 0.7 --color 30
+waysaver 300 matrix3d --color "#3cf" --mode hex --clock
 waysaver 300 pipes3d --speed 30 --pipes 20
 waysaver 300 shaders --speed 0.5 prococean
 waysaver 300 classics --color gold --background "#102030" xspirograph
