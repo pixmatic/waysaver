@@ -30,6 +30,7 @@
 	float s = sin(a);
 	p = vec2(p.x*c + p.y*s, -p.x*s + p.y*c);
 	}
+// License: MIT OR CC-BY-NC-4.0, author: mercury, found: https://mercury.sexy/hg_sdf/
 	vec2 mod2(inout vec2 p, vec2 size) {
 	vec2 c = floor((p + size*0.5)/size);
 	p = mod(p + size*0.5,size) - size*0.5;
@@ -46,10 +47,12 @@
 	(k*(p.x+r)<p.y) ? length(vec2(p.x,  p.y-k*r)) :
 	length(vec2(p.x+r,p.y    )) - 2.0*r) - rb;
 	}
+// License: Unknown, author: Unknown, found: don't remember
 	vec2 hash(vec2 p) {
 	p = vec2(dot (p, vec2 (127.1, 311.7)), dot (p, vec2 (269.5, 183.3)));
 	return -1. + 2.*fract (sin (p)*43758.5453123);
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/intersectors/
 	vec2 raySphere(vec3 ro, vec3 rd, vec4 sphere) {
 	vec3 center = sphere.xyz;
 	float radius = sphere.w;

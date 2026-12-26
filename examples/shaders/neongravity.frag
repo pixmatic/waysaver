@@ -16,42 +16,29 @@
 
 	#define TIME            iTime
 	#define RESOLUTION      iResolution
-	vec4 fxaa(sampler2D tex, vec2 uv, vec2 texelSz) {
-	const float span_max    = 8.0;
-	const float reduce_min  = (1.0/128.0);
-	const float reduce_mul  = (1.0/32.0);
-	const vec3  luma        = vec3(0.299, 0.587, 0.114);
-	vec3 rgbCC = texture(tex, uv).rgb;
-	vec3 rgb00 = texture(tex, uv+vec2(-0.5,-0.5)*texelSz).rgb;
-	vec3 rgb10 = texture(tex, uv+vec2(+0.5,-0.5)*texelSz).rgb;
-	vec3 rgb01 = texture(tex, uv+vec2(-0.5,+0.5)*texelSz).rgb;
-	vec3 rgb11 = texture(tex, uv+vec2(+0.5,+0.5)*texelSz).rgb;
-	float lumaCC = dot(rgbCC, luma);
-	float luma00 = dot(rgb00, luma);
-	float luma10 = dot(rgb10, luma);
-	float luma01 = dot(rgb01, luma);
-	float luma11 = dot(rgb11, luma);
-	vec2 dir = vec2((luma01 + luma11) - (luma00 + luma10), (luma00 + luma01) - (luma10 + luma11));
-	float dirReduce = max((luma00 + luma10 + luma01 + luma11) * reduce_mul, reduce_min);
-	float rcpDir = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-	dir = clamp(dir * rcpDir, -span_max, span_max) * texelSz.xy;
-	vec4 A = 0.5 * (
-	texture(tex, uv - dir * (1.0/6.0))
-	+ texture(tex, uv + dir * (1.0/6.0))
-	);
-	vec4 B = A * 0.5 + 0.25 * (
-	texture(tex, uv - dir * (0.5))
-	+ texture(tex, uv + dir * (0.5))
-	);
-	float lumaMin = min(lumaCC, min(min(luma00, luma10), min(luma01, luma11)));
-	float lumaMax = max(lumaCC, max(max(luma00, luma10), max(luma01, luma11)));
-	float lumaB = dot(B.rgb, luma);
-	return ((lumaB < lumaMin) || (lumaB > lumaMax)) ? A : B;
+// Smooths the edges. Written for waysaver, instead of the original's FXAA,
+// whose license isn't known: where the brightness changes, averages the image
+// along the edge.
+	vec4 smoothEdges(sampler2D tex, vec2 uv, vec2 texelSz) {
+	const vec3 weights = vec3(0.3, 0.6, 0.1);
+	vec4 here   = texture(tex, uv);
+	float left  = dot(texture(tex, uv - vec2(texelSz.x, 0.0)).rgb, weights);
+	float right = dot(texture(tex, uv + vec2(texelSz.x, 0.0)).rgb, weights);
+	float below = dot(texture(tex, uv - vec2(0.0, texelSz.y)).rgb, weights);
+	float above = dot(texture(tex, uv + vec2(0.0, texelSz.y)).rgb, weights);
+	vec2 slope  = vec2(right - left, above - below);
+	float steep = length(slope);
+	if (steep < 0.02) return here;
+	vec2 along  = vec2(-slope.y, slope.x) / steep * texelSz;
+	vec4 sum = here * 2.0;
+	for (float i = 1.0; i <= 3.0; ++i)
+	sum += (texture(tex, uv + along * i * 0.75) + texture(tex, uv - along * i * 0.75)) * (1.0 - i * 0.25);
+	return mix(here, sum / 5.0, smoothstep(0.02, 0.15, steep));
 	}
 	void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
 	vec2 tsz = 1./RESOLUTION.xy;
 	vec2 q = fragCoord*tsz;
-	fragColor = fxaa(iChannel0, q, sqrt(2.)*tsz);
+	fragColor = smoothEdges(iChannel0, q, tsz);
 	}
 
 //! buffer
@@ -67,6 +54,7 @@
 	#define NORM_OFF        0.05
 	#define ROT(a)          mat2(cos(a), sin(a), -sin(a), cos(a))
 	const vec4 hsv2rgb_K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+// License: WTFPL, author: sam hocevar, found: https://stackoverflow.com/a/17897228/418488
 	vec3 hsv2rgb(vec3 c) {
 	vec3 p = abs(fract(c.xxx + hsv2rgb_K.xyz) * 6.0 - hsv2rgb_K.www);
 	return c.z * mix(hsv2rgb_K.xxx, clamp(p - hsv2rgb_K.xxx, 0.0, 1.0), c.y);
@@ -79,6 +67,7 @@
 	const vec3 sunCol2    = HSV2RGB(vec3(hoff+0.05, 0.75, 25.0));
 	const vec3 diffCol    = HSV2RGB(vec3(hoff+0.60, 0.75, 0.25));
 	const vec3 sunDir1    = normalize(vec3(3., 3.0, -7.0));
+// License: CC0 OR MIT, author: Krzysztof Narkowicz, found: https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/
 	vec3 aces_approx(vec3 v) {
 	v = max(v, 0.0);
 	v *= 0.6;
@@ -89,6 +78,7 @@
 	float e = 0.14;
 	return clamp((v*(a*v+b))/(v*(c*v+d)+e), 0.0, 1.0);
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/spherefunctions/spherefunctions.htm
 	float sphereD(vec3 ro, vec3 rd, vec4 sph, float dbuffer) {
 	float ndbuffer = dbuffer/sph.w;
 	vec3  rc = (ro - sph.xyz)/sph.w;
@@ -106,6 +96,7 @@
 	float i2 = -(c*t2 + b*t2*t2 + t2*t2*t2/3.0);
 	return (i2-i1)*(3.0/4.0);
 	}
+// License: MIT OR CC-BY-NC-4.0, author: mercury, found: https://mercury.sexy/hg_sdf/
 	float mod1(inout float p, float size) {
 	float halfsize = size*0.5;
 	float c = floor((p + halfsize)/size);
@@ -118,10 +109,12 @@
 	float rayPlane(vec3 ro, vec3 rd, vec4 p) {
 	return -(dot(ro,p.xyz)+p.w)/dot(rd,p.xyz);
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/smin/smin.htm
 	float box(vec2 p, vec2 b) {
 	vec2 d = abs(p)-b;
 	return length(max(d,0.0)) + min(max(d.x,d.y),0.0);
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/www/articles/distfunctions2d/distfunctions2d.htm
 	float parabola(vec2 pos, float k) {
 	pos = pos.yx;
 	pos.x = abs(pos.x);

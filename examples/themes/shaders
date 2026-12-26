@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 THEME_NAME="Shaders"
-THEME_DESCRIPTION="28 GLSL shaders from Shadertoy (oceans, stars, fire, neon...), one at random or by name."
+THEME_DESCRIPTION="27 GLSL shaders from Shadertoy (oceans, stars, fire, neon...), one at random or by name."
 THEME_VERSION="1.0"
 THEME_REQUIRES="google-chrome-stable|chromium|firefox"
 THEME_USAGE="shaders [--speed N] [--scale N|auto] [NAME|FILE.frag|random]"

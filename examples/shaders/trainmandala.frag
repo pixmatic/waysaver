@@ -21,11 +21,13 @@
 	#define PI          3.141592654
 	#define TAU         (2.0*PI)
 	#define ROT(a)      mat2(cos(a), sin(a), -sin(a), cos(a))
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/www/articles/distfunctions2d/distfunctions2d.htm
 	float segment(vec2 p, vec2 a, vec2 b) {
 	vec2 pa = p-a, ba = b-a;
 	float h = clamp( dot(pa,ba)/dot(ba,ba), 0.0, 1.0 );
 	return length( pa - ba*h );
 	}
+// License: MIT OR CC-BY-NC-4.0, author: mercury, found: https://mercury.sexy/hg_sdf/
 	float mod1(inout float p, float size) {
 	float halfsize = size*0.5;
 	float c = floor((p + halfsize)/size);

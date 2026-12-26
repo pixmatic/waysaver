@@ -1,6 +1,6 @@
 # Shaders
 
-What the [`shaders`](../themes/shaders) theme shows: 28 shaders published by their authors on [Shadertoy](https://www.shadertoy.com). They were taken from [XScreenSaver](https://www.jwz.org/xscreensaver/) 6.15, by Jamie Zawinski, which includes them as scripts; only the script around each one was removed. Each file starts with its title, author, address and date.
+What the [`shaders`](../themes/shaders) theme shows: 27 shaders published by their authors on [Shadertoy](https://www.shadertoy.com). They were taken from [XScreenSaver](https://www.jwz.org/xscreensaver/) 6.15, by Jamie Zawinski, which includes them as scripts. The script around each one was removed, and two functions with no known license were written again for waysaver: the smoothing of edges in `neongravity` and the colors of hot things in `stardome`. Each file starts with its title, author, address and date.
 
 ```sh
 waysaver 300 shaders                # another one each time
@@ -29,7 +29,6 @@ These files keep their own licenses, not waysaver's:
 | `prococean` | [Very fast procedural ocean](https://www.shadertoy.com/view/MdXyzX) | afl_ext | MIT |
 | `protophore` | [Protophore](https://www.shadertoy.com/view/XljGDz) | otaviogood | CC0 1.0 |
 | `rigrekt` | [Rig Rekt](https://www.shadertoy.com/view/3XKfDV) | Matt Vianueva | MIT |
-| `selfreflect` | [Let's self reflect](https://www.shadertoy.com/view/XfyXRV) | mrange | CC0 1.0 |
 | `skyline` | [Skyline](https://www.shadertoy.com/view/XtsSWs) | otaviogood | CC0 1.0 |
 | `stardome` | [Stars and galaxy](https://www.shadertoy.com/view/stBcW1) | mrange | CC0 1.0 |
 | `starnest` | [Star Nest](https://www.shadertoy.com/view/XlfGRj) | Kali (Pablo Roman Andrioli) | MIT |
@@ -42,9 +41,22 @@ These files keep their own licenses, not waysaver's:
 
 `driftclouds` includes its author's permission. CC0 1.0 is a [public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
+## Functions by others
+
+Some shaders contain functions by other authors, under their own licenses. A comment above each one says whose it is. XScreenSaver's copies had lost those comments; here they were restored, for the shaders by mrange, from the author's [glsl-snippets](https://github.com/mrange/glsl-snippets), and otherwise by comparing the code.
+
+| Author | License | In |
+|---|---|---|
+| [Inigo Quilez](https://iquilezles.org/articles/) | MIT | `batteredplanet`, `elementalring`, `fluxcore`, `gimbalharmonics`, `goldenapollian`, `neongravity`, `neontriangulator`, `protophore`, `skyline`, `stardome`, `stripeytorus`, `trainmandala` |
+| [mercury](https://mercury.sexy/hg_sdf/) (hg_sdf) | MIT, of the two offered | `batteredplanet`, `goldenapollian`, `logarithmiccircles`, `neongravity`, `stardome`, `trainmandala` |
+| Sam Hocevar (`hsv2rgb`) | [WTFPL](http://www.wtfpl.net/) | `neongravity`, `neontriangulator`, `stardome` |
+| [Krzysztof Narkowicz](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) (`aces_approx`) | CC0 or MIT | `neongravity`, `neontriangulator`, `stardome` |
+
+The ones marked "License: Unknown" are formulas of a line or two in common use, such as the `hash` functions and `tanh_approx`.
+
 ## MIT License
 
-For the shaders marked MIT, each one copyright of its author:
+For the shaders and functions marked MIT, each one copyright of its author:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >

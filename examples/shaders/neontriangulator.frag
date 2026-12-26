@@ -11,6 +11,7 @@
 
 	#define ROT(a)      mat2(cos(a), sin(a), -sin(a), cos(a))
 	const vec4 hsv2rgb_K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+// License: WTFPL, author: sam hocevar, found: https://stackoverflow.com/a/17897228/418488
 	vec3 hsv2rgb(vec3 c) {
 	vec3 p = abs(fract(c.xxx + hsv2rgb_K.xyz) * 6.0 - hsv2rgb_K.www);
 	return c.z * mix(hsv2rgb_K.xxx, clamp(p - hsv2rgb_K.xxx, 0.0, 1.0), c.y);
@@ -31,6 +32,7 @@
 	sunCol   = HSV2RGB(vec3(.72,.9,4e-4))
 	, absCol   = HSV2RGB(vec3(.75,.33,.6))
 	;
+// License: CC0 OR MIT, author: Krzysztof Narkowicz, found: https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/
 	vec3 aces_approx(vec3 v) {
 	const float
 	a = 2.51
@@ -42,13 +44,16 @@
 	v = max(v, 0.)*.6;
 	return clamp((v*(a*v+b))/(v*(c*v+d)+e), 0.0, 1.0);
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/smin/smin.htm
 	float box(vec2 p, vec2 b) {
 	vec2 d = abs(p)-b;
 	return length(max(d,0.0)) + min(max(d.x,d.y),0.0);
 	}
+// License: Unknown, author: Unknown, found: don't remember
 	float hash(float co) {
 	return fract(sin(co*12.9898) * 13758.5453);
 	}
+// License: Unknown, author: Unknown, found: don't remember
 	vec2 hash2(vec2 p) {
 	p = vec2(dot (p, vec2 (127.1, 311.7)), dot (p, vec2 (269.5, 183.3)));
 	return fract(sin(p)*43758.5453123);

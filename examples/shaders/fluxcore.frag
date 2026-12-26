@@ -187,10 +187,12 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	len = 1.0 / len;
 	return dir * len;
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/distfunctions/
 	float length8(vec2 v)
 	{
 	return pow(pow(abs(v.x),8.0) + pow(abs(v.y), 8.0), 1.0/8.0);
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/distfunctions/
 	float sdBox(vec3 p, vec3 radius)
 	{
 	vec3 dist = abs(p) - radius;

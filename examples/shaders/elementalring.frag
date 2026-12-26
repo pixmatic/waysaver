@@ -66,6 +66,7 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	vec3 saturate(vec3 a) { return clamp(a, 0.0, 1.0); }
 	vec2 saturate(vec2 a) { return clamp(a, 0.0, 1.0); }
 	float saturate(float a) { return clamp(a, 0.0, 1.0); }
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/smin/
 	float smin( float a, float b, float k )
 	{
 	float h = clamp( 0.5+0.5*(b-a)/k, 0.0, 1.0 );
@@ -76,6 +77,7 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	if (a.x < b.x) return a;
 	else return b;
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/distfunctions/
 	float sdBox(vec3 p, vec3 radius)
 	{
 	vec3 dist = abs(p) - radius;

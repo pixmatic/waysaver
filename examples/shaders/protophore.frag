@@ -54,6 +54,7 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	}
 	vec3 camPos = vec3(0.0), camFacing;
 	vec3 camLookat=vec3(0,0.0,0);
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/smin/
 	float smin( float a, float b, float k )
 	{
 	float h = clamp( 0.5+0.5*(b-a)/k, 0.0, 1.0 );
@@ -115,6 +116,7 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	vec2 distMat = sphereIter(p, 5.2 / outness, cut);
 	return distMat;
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/intersectors/
 	float SphereIntersect(vec3 pos, vec3 dirVecPLZNormalizeMeFirst, vec3 spherePos, float rad)
 	{
 	vec3 radialVec = pos - spherePos;

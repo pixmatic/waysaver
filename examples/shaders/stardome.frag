@@ -24,6 +24,7 @@
 	#define ROT(a)            mat2(cos(a), sin(a), -sin(a), cos(a))
 	float sRGB(float t) { return mix(1.055*pow(t, 1./2.4) - 0.055, 12.92*t, step(t, 0.0031308)); }
 	vec3 sRGB(in vec3 c) { return vec3 (sRGB(c.x), sRGB(c.y), sRGB(c.z)); }
+// License: CC0 OR MIT, author: Krzysztof Narkowicz, found: https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/
 	vec3 aces_approx(vec3 v) {
 	v = max(v, 0.0);
 	v *= 0.6f;
@@ -34,20 +35,24 @@
 	float e = 0.14f;
 	return clamp((v*(a*v+b))/(v*(c*v+d)+e), 0.0f, 1.0f);
 	}
+// License: Unknown, author: Claude Brezinski, found: https://mathr.co.uk/blog/2017-09-06_approximating_hyperbolic_tangent.html
 	float tanh_approx(float x) {
 	float x2 = x*x;
 	return clamp(x*(27.0 + x2)/(27.0+9.0*x2), -1.0, 1.0);
 	}
 	const vec4 hsv2rgb_K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+// License: WTFPL, author: sam hocevar, found: https://stackoverflow.com/a/17897228/418488
 	vec3 hsv2rgb(vec3 c) {
 	vec3 p = abs(fract(c.xxx + hsv2rgb_K.xyz) * 6.0 - hsv2rgb_K.www);
 	return c.z * mix(hsv2rgb_K.xxx, clamp(p - hsv2rgb_K.xxx, 0.0, 1.0), c.y);
 	}
+// License: MIT OR CC-BY-NC-4.0, author: mercury, found: https://mercury.sexy/hg_sdf/
 	vec2 mod2(inout vec2 p, vec2 size) {
 	vec2 c = floor((p + size*0.5)/size);
 	p = mod(p + size*0.5,size) - size*0.5;
 	return c;
 	}
+// License: Unknown, author: Unknown, found: don't remember
 	vec2 hash2(vec2 p) {
 	p = vec2(dot (p, vec2 (127.1, 311.7)), dot (p, vec2 (269.5, 183.3)));
 	return fract(sin(p)*43758.5453123);
@@ -61,16 +66,16 @@
 	float ph  = atan(p.y, p.x);
 	return vec3(r, t, ph);
 	}
+// The color of something hot. Written for waysaver, instead of the original's,
+// whose license isn't known: Planck's law at the wavelengths of red, green and
+// blue, relative to the strongest one.
 	vec3 blackbody(float Temp) {
-	vec3 col = vec3(255.);
-	col.x = 56100000. * pow(Temp,(-3. / 2.)) + 148.;
-	col.y = 100.04 * log(Temp) - 623.6;
-	if (Temp > 6500.) col.y = 35200000. * pow(Temp,(-3. / 2.)) + 184.;
-	col.z = 194.18 * log(Temp) - 1448.6;
-	col = clamp(col, 0., 255.)/255.;
-	if (Temp < 1000.) col *= Temp/1000.;
-	return col;
+	const vec3 microns = vec3(0.61, 0.55, 0.465);
+	vec3 light = 1.0 / (pow(microns, vec3(5.0)) * (exp(14388.0 / (microns * max(Temp, 800.0))) - 1.0));
+	vec3 col = pow(light / max(light.r, max(light.g, light.b)), vec3(0.75));
+	return col * smoothstep(200.0, 1200.0, Temp);
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.shadertoy.com/view/XslGRr
 	float noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -130,6 +135,7 @@
 	}
 	return col;
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/spherefunctions/spherefunctions.htm
 	vec2 raySphere(vec3 ro, vec3 rd, vec4 sph) {
 	vec3 oc = ro - sph.xyz;
 	float b = dot( oc, rd );

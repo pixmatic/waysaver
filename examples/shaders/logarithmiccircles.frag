@@ -22,6 +22,7 @@
 	float reverse(float l) {
 	return log2(l)/ExpBy;
 	}
+// License: MIT OR CC-BY-NC-4.0, author: mercury, found: https://mercury.sexy/hg_sdf/ (looks like its pModPolar)
 	float modPolar(inout vec2 p, float repetitions) {
 	float angle = TAU/repetitions;
 	float a = atan(p.y, p.x) + angle/2.;

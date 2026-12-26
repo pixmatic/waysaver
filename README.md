@@ -202,7 +202,7 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `pipes3d` | 3D pipes growing until they fill the screen, with valves and gauges | `--speed`, `--pipes`, `--size`, `--background` | python, pygame |
 | `shader` | A GLSL fragment shader (a plasma one by default) | file | glslViewer |
 | `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | a browser¹ |
-| `shaders` | 28 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | a browser¹ |
+| `shaders` | 27 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | a browser¹ |
 | `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | a browser¹ |
 | `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | mpv |
 | `web` | Any web page, e.g. your own HTML5 screensaver | `--browser`, URL | a browser¹ |

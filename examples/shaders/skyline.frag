@@ -147,6 +147,7 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	if (a.x < b.x) return a;
 	else return b;
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/distfunctions/
 	float sdBox(vec3 p, vec3 radius)
 	{
 	vec3 dist = abs(p) - radius;
@@ -158,6 +159,7 @@ To the extent possible under law, the author(s) have dedicated all copyright and
 	a = max(a, abs(p.z) - lenRad);
 	return a;
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/articles/smin/
 	float smin(float a, float b, float k)
 	{
 	return log2(exp2(k*a)+exp2(k*b))/k;

@@ -42,6 +42,7 @@
 	, effect(0.125, 1.0, 0.0, 0.0)
 	);
 	effect current_effect = effects[5];
+// License: Unknown, author: Unknown, found: don't remember
 	float hash(float co) {
 	co += 100.0;
 	return fract(sin(co*12.9898) * 13758.5453);
@@ -52,6 +53,7 @@
 	vec2 toRect(vec2 p) {
 	return vec2(p.x*cos(p.y), p.x*sin(p.y));
 	}
+// License: MIT OR CC-BY-NC-4.0, author: mercury, found: https://mercury.sexy/hg_sdf/
 	float modMirror1(inout float p, float size) {
 	float halfsize = size*0.5;
 	float c = floor((p + halfsize)/size);
@@ -77,10 +79,12 @@
 	vec3 alphaBlend(vec3 back, vec4 front) {
 	return mix(back, front.xyz, front.w);
 	}
+// License: Unknown, author: Claude Brezinski, found: https://mathr.co.uk/blog/2017-09-06_approximating_hyperbolic_tangent.html
 	float tanh_approx(float x) {
 	float x2 = x*x;
 	return clamp(x*(27.0 + x2)/(27.0+9.0*x2), -1.0, 1.0);
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/smin/smin.htm
 	float pmin(float a, float b, float k) {
 	float h = clamp(0.5+0.5*(b-a)/k, 0.0, 1.0);
 	return mix(b, a, h) - k*h*(1.0-h);
@@ -88,6 +92,7 @@
 	float circle(vec2 p, float r) {
 	return length(p) - r;
 	}
+// License: MIT, author: Inigo Quilez, found: https://iquilezles.org/www/articles/distfunctions2d/distfunctions2d.htm
 	float hex(vec2 p, float r) {
 	const vec3 k = vec3(-sqrt(3.0)/2.0,1.0/2.0,sqrt(3.0)/3.0);
 	p = p.yx;
@@ -264,6 +269,7 @@
 	vec3 col = alphaBlend(skyCol, acol);
 	return col;
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/index.htm
 	vec3 postProcess(vec3 col, vec2 q) {
 	col = clamp(col, 0.0, 1.0);
 	col = pow(col, 1.0/std_gamma);

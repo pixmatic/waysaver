@@ -16,6 +16,7 @@
 	#define RESOLUTION  iResolution
 	#define ROT(a)      mat2(cos(a), sin(a), -sin(a), cos(a))
 	#define PCOS(x)     (0.5+0.5*cos(x))
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/intersectors/intersectors.htm
 	float rayTorus(vec3 ro, vec3 rd, vec2 tor) {
 	float po = 1.0;
 	float Ra2 = tor.x*tor.x;
@@ -89,9 +90,11 @@
 	}
 	return result;
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/articles/intersectors/intersectors.htm
 	vec3 torusNormal(vec3 pos, vec2 tor) {
 	return normalize(pos*(dot(pos,pos)- tor.y*tor.y - tor.x*tor.x*vec3(1.0,1.0,-1.0)));
 	}
+// License: Unknown, author: Claude Brezinski, found: https://mathr.co.uk/blog/2017-09-06_approximating_hyperbolic_tangent.html
 	float tanh_approx(float x) {
 	float x2 = x*x;
 	return clamp(x*(27.0 + x2)/(27.0+9.0*x2), -1.0, 1.0);
@@ -139,6 +142,7 @@
 	}
 	return col;
 	}
+// License: MIT, author: Inigo Quilez, found: https://www.iquilezles.org/www/index.htm
 	vec3 postProcess(vec3 col, vec2 q) {
 	col = clamp(col, 0.0, 1.0);
 	col = pow(col, 1.0/vec3(2.2));
