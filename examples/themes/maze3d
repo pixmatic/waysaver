@@ -44,6 +44,11 @@ open_page() {
             --user-data-dir="$profile/chrome" "$url"
     elif command -v firefox >/dev/null; then
         mkdir -p "$profile/firefox"
+        # A new profile would open the privacy notice in another tab.
+        printf 'user_pref("%s", %s);\n' \
+            datareporting.policy.dataSubmissionPolicyBypassNotification true \
+            datareporting.healthreport.uploadEnabled false \
+            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
         exec firefox --kiosk --new-instance --profile "$profile/firefox" "$url"
     fi
     echo "$0: Chrome, Chromium or Firefox is required" >&2

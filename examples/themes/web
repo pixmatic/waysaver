@@ -34,6 +34,11 @@ profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-scr
 case ${browser##*/} in
     firefox)
         mkdir -p "$profile/firefox"
+        # A new profile would open the privacy notice in another tab.
+        printf 'user_pref("%s", %s);\n' \
+            datareporting.policy.dataSubmissionPolicyBypassNotification true \
+            datareporting.healthreport.uploadEnabled false \
+            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
         exec "$browser" --kiosk --new-instance --profile "$profile/firefox" "$url" ;;
     *)
         exec "$browser" --kiosk --no-first-run --no-default-browser-check --ozone-platform=wayland \
