@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
 THEME_NAME="3D pipes"
-THEME_DESCRIPTION="Pipes growing and branching in 3D until they fill the screen, then starting over."
-THEME_VERSION="1.1"
+THEME_DESCRIPTION="Pipes growing in 3D until they fill the screen, with valves and gauges, then starting over."
+THEME_VERSION="2.0"
 THEME_REQUIRES="python3 pygame"
 THEME_USAGE="pipes3d [--speed N] [--pipes N] [--size N] [--background RRGGBB]"
 
 # Options:
-#   --speed N   pipe segments per second, 1-120; default 15
-#   --pipes N   pipes drawn before starting over, 1-100; default 12
-#   --size N    the pipes live in an N x N x N grid, 4-30; default 12
+#   --speed N   how fast each pipe grows, in cells per second, 1-120; default 15
+#   --pipes N   pipes drawn before starting over, 1-100; default 16
+#   --size N    how many cells fit from top to bottom, 4-30; default 12
 #   --background RRGGBB
 #               background color; default 000000 (black)
 #
 # Example: waysaver 300 pipes3d --speed 30 --pipes 20 --background 0a1020
 #
-# Plain pygame drawing, no OpenGL: every segment is a few shaded lines and
-# every joint a few shaded circles, drawn back to front.
+# Plain pygame drawing, no OpenGL: every piece is a few shaded lines or
+# circles, drawn back to front. Each scene has its own joints: curves, balls or
+# bolted flanges.
 
 import argparse
+import functools
 import math
 import os
 import random
@@ -55,7 +57,7 @@ def options():
 
     parser = argparse.ArgumentParser(prog="pipes3d")
     parser.add_argument("--speed", type=bounded(1, 120), default=15)
-    parser.add_argument("--pipes", type=bounded(1, 100), default=12)
+    parser.add_argument("--pipes", type=bounded(1, 100), default=16)
     parser.add_argument("--size", type=bounded(4, 30), default=12)
     parser.add_argument("--background", type=rgb, default=(0, 0, 0))
     return parser.parse_args()
@@ -63,127 +65,336 @@ def options():
 
 COLORS = [(220, 50, 47), (38, 139, 210), (133, 199, 41), (240, 190, 40),
           (211, 54, 130), (42, 190, 180), (230, 120, 30), (200, 200, 210)]
+METAL = (120, 125, 135)
 DIRECTIONS = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+RADIUS = 0.21     # of the pipes, in cells
+GROWING = 3       # pipes at the same time
+FRAME_RATE = 60
+HOLD = 4          # seconds a finished scene stays
+FADE = 1          # seconds it takes to go
+FOG_LEVELS = 12
+# How a round thing is shaded: thinner and lighter layers, shifted to the light.
+LAYERS = ((1.0, 0, 0.4), (0.82, 0.08, 0.7), (0.52, 0.18, 1.0), (0.17, 0.32, 1.5))
 
 
-def shade(color, factor):
-    """`color` darkened (factor < 1) or lightened toward white (factor > 1)."""
-    if factor <= 1:
-        return tuple(int(c * factor) for c in color)
-    return tuple(int(c + (255 - c) * (factor - 1)) for c in color)
+def add(a, b, scale=1):
+    """The point `a` moved by the vector `b`, times `scale`."""
+    return (a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale)
+
+
+@functools.lru_cache(maxsize=4096)
+def shades(color, fog, background):
+    """The colors of LAYERS for a color, mixed with the background by `fog`."""
+    mix = fog / FOG_LEVELS * 0.75
+    result = []
+    for _, _, factor in LAYERS:
+        lit = [c * factor if factor <= 1 else c + (255 - c) * (factor - 1) for c in color]
+        result.append(tuple(int(c + (b - c) * mix) for c, b in zip(lit, background)))
+    return result
 
 
 class View:
-    """Projects grid points to the screen, seen from a fixed oblique angle."""
+    """Projects points of the grid to the screen, from a camera that sways."""
 
-    def __init__(self, width, height, size):
-        self.cx, self.cy = width / 2, height / 2
-        self.size = size
-        self.scale = min(width, height) * 0.55 / size
-        self.distance = size * 2.2
-        yaw, pitch = math.radians(random.uniform(20, 40)), math.radians(random.uniform(15, 30))
-        self.yaw = (math.cos(yaw), math.sin(yaw))
-        self.pitch = (math.cos(pitch), math.sin(pitch))
+    def __init__(self, width, height, grid):
+        self.width, self.height = width, height
+        self.middle = [(cells - 1) / 2 for cells in grid]
+        self.distance = grid[1] * 1.6
+        self.focal = height * 1.1 / grid[1] * self.distance
+        self.depth = max(grid[1:]) * 0.75  # half of it, more or less
+        self.start = random.uniform(0, 100)
+        self.move(0)
+
+    def move(self, time):
+        """Places the camera where it is after `time` seconds."""
+        time += self.start
+        yaw, pitch = 0.4 * math.sin(time * 0.13), 0.12 + 0.16 * math.sin(time * 0.09)
+        self.turn = (math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch))
 
     def project(self, p):
-        """Screen position, perspective factor and depth of grid point `p`."""
-        x, y, z = (c - (self.size - 1) / 2 for c in p)
-        x, z = x * self.yaw[0] - z * self.yaw[1], x * self.yaw[1] + z * self.yaw[0]
-        y, z = y * self.pitch[0] - z * self.pitch[1], y * self.pitch[1] + z * self.pitch[0]
-        f = self.distance / (self.distance + z)
-        return (self.cx + x * self.scale * f, self.cy - y * self.scale * f), f, z
+        """Screen position, pixels per cell and depth of a point."""
+        x, y, z = p[0] - self.middle[0], p[1] - self.middle[1], p[2] - self.middle[2]
+        cy, sy, cp, sp = self.turn
+        x, z = x * cy - z * sy, x * sy + z * cy
+        y, z = y * cp - z * sp, y * sp + z * cp
+        f = self.focal / max(0.5, self.distance + z)
+        return self.width / 2 + x * f, self.height / 2 - y * f, f, z
+
+    def fog(self, z):
+        """How far a depth is, from 0 to FOG_LEVELS."""
+        return min(FOG_LEVELS, max(0, int((z / self.depth + 1) / 2 * FOG_LEVELS)))
+
+
+# --- What can be drawn ----------------------------------------------------------
+# Each piece has a depth(view), to sort them, and a draw(screen, view, background).
+
+class Tube:
+    """A piece of pipe through some points, or anything of that shape."""
+
+    def __init__(self, points, radius, color):
+        self.points, self.radius, self.color = points, radius, color
+
+    def depth(self, view):
+        self.places = [view.project(p) for p in self.points]
+        self.z = sum(p[3] for p in self.places) / len(self.places)
+        return self.z
+
+    def draw(self, screen, view, background):
+        places, r = self.places, self.radius * max(p[2] for p in self.places)
+        if (max(p[0] for p in places) < -r or min(p[0] for p in places) > view.width + r
+                or max(p[1] for p in places) < -r or min(p[1] for p in places) > view.height + r):
+            return
+        # For each stretch, its ends and the vectors from them to the edge that
+        # faces the light (up and left), so that the highlight sits off center.
+        # Each end has its own width: closer is wider.
+        stretches = []
+        for (ax, ay, fa, _), (bx, by, fb, _) in zip(places, places[1:]):
+            dx, dy = bx - ax, by - ay
+            length = math.hypot(dx, dy) or 1
+            nx, ny = -dy / length * self.radius, dx / length * self.radius
+            if nx + ny > 0:
+                nx, ny = -nx, -ny
+            stretches.append((ax, ay, nx * fa, ny * fa, bx, by, nx * fb, ny * fb))
+        # Layer by layer, not stretch by stretch: the joints don't show.
+        for (width, offset, _), color in zip(LAYERS, shades(self.color, view.fog(self.z), background)):
+            near, far = offset + width, offset - width
+            for i, (ax, ay, oax, oay, bx, by, obx, oby) in enumerate(stretches):
+                corners = ((ax + oax * near, ay + oay * near), (bx + obx * near, by + oby * near),
+                           (bx + obx * far, by + oby * far), (ax + oax * far, ay + oay * far))
+                pygame.draw.polygon(screen, color, corners)
+                if width == 1:  # smooth edges
+                    pygame.draw.aaline(screen, color, corners[0], corners[1])
+                    pygame.draw.aaline(screen, color, corners[2], corners[3])
+                if i:  # fills the wedge between this one and the last
+                    pygame.draw.circle(screen, color, (ax + oax * offset, ay + oay * offset),
+                                       self.radius * places[i][2] * width)
+
+
+class Ball:
+    """A sphere."""
+
+    def __init__(self, at, radius, color, closer=0.05):
+        self.at, self.radius, self.color, self.closer = at, radius, color, closer
+
+    def depth(self, view):
+        self.place = view.project(self.at)
+        return self.place[3] - self.closer  # in front of the pipes that end in it
+
+    def draw(self, screen, view, background):
+        x, y, f, z = self.place
+        r = self.radius * f
+        for (size, offset, _), color in zip(LAYERS, shades(self.color, view.fog(z), background)):
+            pygame.draw.circle(screen, color, (x - r * offset, y - r * offset), max(1, r * size))
+
+
+class Wheel:
+    """The wheel of a valve: a rim and its spokes, across the axis `up`."""
+
+    def __init__(self, at, up, radius, color):
+        side = (0, 0, 1) if up[2] == 0 else (1, 0, 0)
+        other = tuple(up[i - 2] * side[i - 1] - up[i - 1] * side[i - 2] for i in range(3))
+        self.at, self.color = at, color
+        self.rim = [add(add(at, side, radius * math.cos(i * math.pi / 8)), other, radius * math.sin(i * math.pi / 8))
+                    for i in range(16)]
+
+    def depth(self, view):
+        self.place = view.project(self.at)
+        return self.place[3] - 0.3
+
+    def draw(self, screen, view, background):
+        dark, _, middle, _ = shades(self.color, view.fog(self.place[3]), background)
+        rim, thick = [view.project(p)[:2] for p in self.rim], self.place[2] * 0.09
+        for color, width in ((dark, thick), (middle, thick * 0.5)):
+            for i in range(0, 8, 2):
+                pygame.draw.line(screen, color, rim[i], rim[i + 8], max(1, round(width)))
+            for a, b in zip(rim, rim[1:] + rim[:1]):
+                pygame.draw.line(screen, color, a, b, max(1, round(width)))
+                pygame.draw.circle(screen, color, a, max(1, width / 2))
+
+
+class Dial:
+    """The face of a gauge, always turned to us, with its needle trembling."""
+
+    def __init__(self, at, radius, color):
+        self.at, self.radius, self.color = at, radius, color
+        self.angle = random.uniform(-0.75, 0.75) * math.pi
+
+    def depth(self, view):
+        self.place = view.project(self.at)
+        return self.place[3] - 0.3
+
+    def draw(self, screen, view, background):
+        x, y, f, z = self.place
+        r, fog = self.radius * f, view.fog(z)
+        pygame.draw.circle(screen, shades(self.color, fog, background)[0], (x, y), r)
+        pygame.draw.circle(screen, shades(self.color, fog, background)[2], (x, y), r * 0.94)
+        pygame.draw.circle(screen, shades((235, 235, 225), fog, background)[2], (x, y), r * 0.76)
+        ink, red = shades((40, 40, 50), fog, background)[2], shades((210, 40, 40), fog, background)[2]
+        for i in range(-3, 4):
+            sin, cos = math.sin(i * math.pi / 4), math.cos(i * math.pi / 4)
+            pygame.draw.line(screen, ink, (x + r * 0.58 * sin, y - r * 0.58 * cos),
+                             (x + r * 0.7 * sin, y - r * 0.7 * cos), max(1, round(r * 0.05)))
+        angle = self.angle + 0.06 * math.sin(pygame.time.get_ticks() / 90 + self.angle * 9)
+        pygame.draw.line(screen, red, (x, y), (x + r * 0.6 * math.sin(angle), y - r * 0.6 * math.cos(angle)),
+                         max(1, round(r * 0.08)))
+        pygame.draw.circle(screen, ink, (x, y), max(1, r * 0.1))
+
+
+# --- The pipes ------------------------------------------------------------------
+
+class Pipe:
+    """A pipe that grows cell by cell. In each one it goes from the side where it
+    came in to the middle of another side."""
+
+    def __init__(self, scene, at, color):
+        self.scene, self.at, self.color = scene, at, color
+        self.left = random.randint(scene.grid[1] * 2, scene.grid[1] * 5)
+        self.straight = 0  # cells since the last turn
+        self.way = None    # the direction it goes in
+        self.done = 0      # how much of this cell is drawn, 0 to 1
+        self.run = None    # the last piece and its cells, while it goes straight
+        scene.used.add(at)
+        scene.pieces.append(Ball(at, RADIUS * 1.6, color))
+        self.enter()
+
+    def enter(self):
+        """Chooses how to go on from this cell, or to stop in it."""
+        came, at = self.way, self.at
+        free = [d for d in DIRECTIONS if self.scene.free(add(at, d))]
+        self.left -= 1
+        self.last = not free or self.left <= 0
+        turn = False
+        if not self.last:
+            # The longer it goes straight, the more likely it turns.
+            turn = came not in free or random.random() < min(0.35, 0.05 * self.straight)
+            if turn:
+                self.way = random.choice([d for d in free if d != came] or free)
+            turn = came is not None and self.way != came
+        self.straight = 0 if turn else self.straight + 1
+
+        start = at if came is None else add(at, came, -0.5)
+        self.extras = []  # what appears when the cell is complete
+        if self.last:
+            self.path = [start, at]
+            self.extras.append(Ball(at, RADIUS * 1.6, self.color))
+            return
+        end = add(at, self.way, 0.5)
+        self.scene.used.add(add(at, self.way))
+        self.path = [start, end]
+        if turn:
+            self.bend(start, end)
+        elif came is not None and random.random() < 0.05:
+            self.fitting(came)
+
+    def bend(self, start, end):
+        """The joint where the pipe turns, in the scene's style."""
+        style, at = self.scene.joints, self.at
+        if style == "balls":
+            self.path = [start, at, end]
+            self.extras.append(Ball(at, RADIUS * 1.35, self.color))
+            return
+        came = add(at, start, -1)  # from the side to the middle, half a cell
+        self.path = []
+        for i in range(6):
+            angle = i * math.pi / 10
+            self.path.append(add(add(start, came, math.sin(angle)), add(end, at, -1), 1 - math.cos(angle)))
+        if style == "flanges":
+            for side in (start, end):
+                inwards = add(at, side, -1)
+                self.extras.append(Tube([add(side, inwards, -0.12), add(side, inwards, 0.12)], RADIUS * 1.35, METAL))
+
+    def fitting(self, way):
+        """A valve, a gauge or, rarely, a teapot on a straight piece."""
+        at, extras = self.at, self.extras
+        ups = [d for d in DIRECTIONS if d != way and d != tuple(-c for c in way) and self.scene.free(add(at, d))]
+        if not ups:
+            return
+        collar = [Tube([add(at, way, -0.3), add(at, way, -0.18)], RADIUS * 1.35, METAL),
+                  Tube([add(at, way, 0.18), add(at, way, 0.3)], RADIUS * 1.35, METAL)]
+        kind = random.random()
+        up = (0, 1, 0) if (0, 1, 0) in ups else random.choice(ups)
+        if kind < 0.04:
+            self.teapot(add(at, up, 0.45), way)
+        elif kind < 0.45 and up == (0, 1, 0):
+            extras += collar + [Tube([at, add(at, up, 0.6)], RADIUS * 0.45, METAL),
+                                Dial(add(at, up, 0.85), 0.36, self.color)]
+        else:
+            other = random.choice([c for c in COLORS[:4] if c != self.color])
+            extras += collar + [Ball(at, RADIUS * 1.4, self.color), Tube([at, add(at, up, 0.62)], RADIUS * 0.4, METAL),
+                                Wheel(add(at, up, 0.62), up, 0.36, other)]
+            up = up if random.random() < 0.5 else None
+        if up:
+            self.scene.used.add(add(at, up))
+
+    def teapot(self, at, way):
+        """An old joke of 3D graphics, standing on the pipe."""
+        color = random.choice(COLORS)
+        side = way if way[1] == 0 else (1, 0, 0)
+        handle = [add(add(at, side, -0.26 - 0.22 * math.sin(i * math.pi / 5)), (0, 1, 0), 0.17 * math.cos(i * math.pi / 5))
+                  for i in range(6)]
+        self.extras += [Tube(handle, 0.04, color),
+                        Tube([add(at, side, 0.2), add(add(at, side, 0.52), (0, 1, 0), 0.22)], 0.06, color),
+                        Ball(at, 0.32, color, 0.1), Ball(add(at, (0, 1, 0), 0.34), 0.07, color, 0.12)]
+
+    def grow(self, amount):
+        """Advances some cells. Returns False when the pipe ends."""
+        self.done += amount
+        while self.done >= 1:
+            if self.run and self.straight > 1 and self.run[1] < 3:
+                self.run[0].points[1] = self.path[1]  # just longer
+                self.run[1] += 1
+            else:
+                piece = Tube(self.path, RADIUS, self.color)
+                self.scene.pieces.append(piece)
+                self.run = [piece, 1] if len(self.path) == 2 else None
+            self.scene.pieces += self.extras
+            if self.last:
+                return False
+            self.done -= 1
+            self.at = add(self.at, self.way)
+            self.enter()
+        return True
+
+    def tip(self):
+        """The piece of the cell being drawn, up to where it goes."""
+        full = self.done * (len(self.path) - 1)
+        whole = int(full)
+        a, b = self.path[whole], self.path[whole + 1]
+        return Tube(self.path[:whole + 1] + [add(a, add(b, a, -1), full - whole)], RADIUS, self.color)
 
 
 class Scene:
-    """The pipes grown so far, as drawable parts, and the growing pipe."""
+    """The pipes grown so far, as pieces, and the ones still growing."""
 
-    def __init__(self, size, pipes):
-        self.size, self.pipes_left = size, pipes
-        self.used = set()
-        self.parts = []  # (depth, kind, data)
-        self.head = None
+    def __init__(self, grid, pipes):
+        self.grid, self.waiting = grid, pipes
+        self.joints = random.choice(["curves", "curves", "flanges", "balls"])
+        self.colors = random.sample(COLORS, len(COLORS))
+        self.used, self.pieces, self.growing = set(), [], []
 
-    def _free(self, p):
-        return all(0 <= c < self.size for c in p) and p not in self.used
+    def free(self, p):
+        """Whether a cell is inside the grid and empty."""
+        return p not in self.used and all(0 <= c < cells for c, cells in zip(p, self.grid))
 
-    def _start_pipe(self):
-        free = [p for p in ((random.randrange(self.size), random.randrange(self.size),
-                             random.randrange(self.size)) for _ in range(50)) if self._free(p)]
-        if not free or self.pipes_left == 0:
-            return False
-        self.pipes_left -= 1
-        # Each pipe has a random length, so several colors share the scene.
-        self.head = {"pos": free[0], "dir": random.choice(DIRECTIONS),
-                     "color": random.choice(COLORS),
-                     "left": random.randint(self.size * 2, self.size * 6)}
-        self.used.add(free[0])
-        self.parts.append(("ball", free[0], self.head["color"], 1.0))
-        return True
-
-    def grow(self):
-        """Adds one segment. Returns False when the scene is complete."""
-        if self.head is None and not self._start_pipe():
-            return False
-        pos, direction, color = self.head["pos"], self.head["dir"], self.head["color"]
-        ahead = tuple(p + d for p, d in zip(pos, direction))
-        # Mostly straight; turn now and then, or when blocked.
-        self.head["left"] -= 1
-        if self.head["left"] == 0:
-            self.parts.append(("ball", pos, color, 1.0))  # end cap
-            self.head = None
-            return True
-        if not self._free(ahead) or random.random() < 0.2:
-            turns = [d for d in DIRECTIONS
-                     if self._free(tuple(p + c for p, c in zip(pos, d)))]
-            if not turns:
-                self.parts.append(("ball", pos, color, 1.0))  # end cap
-                self.head = None
-                return True
-            new = random.choice(turns)
-            if new != direction:
-                self.parts.append(("ball", pos, color, 1.0))  # joint
-            direction = new
-            ahead = tuple(p + d for p, d in zip(pos, direction))
-        self.parts.append(("pipe", (pos, ahead), color, None))
-        self.used.add(ahead)
-        self.head.update(pos=ahead, dir=direction)
-        return True
+    def grow(self, amount):
+        """Advances every growing pipe. Returns False when the scene is complete."""
+        self.growing = [pipe for pipe in self.growing if pipe.grow(amount)]
+        while self.waiting and len(self.growing) < GROWING:
+            self.waiting -= 1
+            for _ in range(50):
+                at = tuple(random.randrange(cells) for cells in self.grid)
+                if self.free(at):
+                    self.growing.append(Pipe(self, at, self.colors[self.waiting % len(self.colors)]))
+                    break
+        return bool(self.growing)
 
 
 def draw(screen, view, scene, background=(0, 0, 0)):
-    """Draws every part, back to front, as shaded lines and circles."""
+    """Draws every piece, back to front."""
     screen.fill(background)
-    drawn = []
-    for kind, where, color, _ in scene.parts:
-        if kind == "pipe":
-            (a, fa, za), (b, fb, zb) = view.project(where[0]), view.project(where[1])
-            drawn.append(((za + zb) / 2, kind, (a, b, (fa + fb) / 2), color))
-        else:
-            p, f, z = view.project(where)
-            drawn.append((z - 0.01, kind, (p, f), color))
-    radius = view.scale * 0.2
-    for _, kind, geometry, color in sorted(drawn, key=lambda d: -d[0]):
-        if kind == "pipe":
-            a, b, f = geometry
-            r = radius * f
-            # Offset toward the light (up-left) so the highlight sits off center.
-            dx, dy = b[0] - a[0], b[1] - a[1]
-            length = math.hypot(dx, dy) or 1
-            nx, ny = -dy / length, dx / length
-            if nx + ny > 0:
-                nx, ny = -nx, -ny
-            for width, offset, factor in ((1.0, 0, 0.45), (0.8, 0.08, 0.75),
-                                          (0.5, 0.18, 1.0), (0.18, 0.3, 1.45)):
-                ox, oy = nx * r * offset, ny * r * offset
-                pygame.draw.line(screen, shade(color, factor), (a[0] + ox, a[1] + oy),
-                                 (b[0] + ox, b[1] + oy), max(1, round(2 * r * width)))
-        else:
-            p, f = geometry
-            r = radius * f * 1.25
-            for size, offset, factor in ((1.0, 0, 0.45), (0.85, 0.08, 0.75),
-                                         (0.55, 0.2, 1.0), (0.2, 0.38, 1.5)):
-                pygame.draw.circle(screen, shade(color, factor),
-                                   (p[0] - r * offset, p[1] - r * offset), max(1, r * size))
+    pieces = scene.pieces + [pipe.tip() for pipe in scene.growing]
+    for _, _, piece in sorted(((-piece.depth(view), i, piece) for i, piece in enumerate(pieces))):
+        piece.draw(screen, view, background)
 
 
 def main():
@@ -193,23 +404,28 @@ def main():
     pygame.display.set_caption("pipes3d")
     pygame.mouse.set_visible(False)
     clock = pygame.time.Clock()
+    width, height = screen.get_size()
+    # A bit wider than the screen, so that the pipes come in and out of it.
+    grid = (max(4, round(args.size * width / height * 1.1)), args.size, max(4, round(args.size * 0.8)))
+    veil = pygame.Surface((width, height))
+    veil.fill(args.background)
 
-    scene, view, pause = Scene(args.size, args.pipes), None, 0
-    view = View(*screen.get_size(), args.size)
     while True:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
+        scene, view = Scene(grid, args.pipes), View(width, height, grid)
+        time, finished = 0, None
+        while finished is None or time < finished + HOLD + FADE:
+            if any(event.type == pygame.QUIT for event in pygame.event.get()):
                 return
-        if pause:
-            # The scene is complete: hold it for a moment, then start over.
-            pause -= 1
-            if pause == 0:
-                scene, view = Scene(args.size, args.pipes), View(*screen.get_size(), args.size)
-        elif not scene.grow():
-            pause = 3 * args.speed
-        draw(screen, view, scene, args.background)
-        pygame.display.flip()
-        clock.tick(args.speed)
+            passed = min(0.1, clock.tick(FRAME_RATE) / 1000)
+            time += passed
+            if finished is None and not scene.grow(args.speed * passed):
+                finished = time
+            view.move(time)
+            draw(screen, view, scene, args.background)
+            if finished is not None and time > finished + HOLD:
+                veil.set_alpha(min(255, int(255 * (time - finished - HOLD) / FADE)))
+                screen.blit(veil, (0, 0))
+            pygame.display.flip()
 
 
 if __name__ == "__main__":
