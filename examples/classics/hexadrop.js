@@ -20,30 +20,12 @@
 const COLUMNS = 15;
 const COLORS = 128;
 
-function start({ ctx, width, height, unit, color, rand, int, pick, rgb }) {
+function start({ ctx, width, height, unit, color, rand, int, pick, palette }) {
     const sides = pick([3, 3, 3, 4, 6, 6, 6, 6, 8, 8, 8]);
     // All at the same speed, or all in step, or neither.
     const uniform = rand(1) < 0.5, lockstep = !uniform && rand(1) < 0.5;
-    const colors = palette();
+    const colors = palette(COLORS, color).map((c) => `rgb(${c})`);
     const cells = grid();
-
-    // A smooth loop through a few random colors, or shades of the given one.
-    function palette() {
-        const base = color && rgb(color);
-        const hue = rand(360);
-        const stops = Array.from({ length: 3 + int(3) }, () => {
-            if (base) {
-                const shade = 0.25 + rand(0.75);
-                return base.map((c) => c * shade);
-            }
-            return rgb(`hsl(${hue + rand(150)} ${35 + rand(50)}% ${35 + rand(35)}%)`);
-        });
-        return Array.from({ length: COLORS }, (_, i) => {
-            const at = i / COLORS * stops.length, from = stops[Math.floor(at)];
-            const to = stops[(Math.floor(at) + 1) % stops.length];
-            return `rgb(${from.map((c, k) => Math.round(c + (to[k] - c) * (at % 1)))})`;
-        });
-    }
 
     function grid() {
         let size = Math.max(width, height) / COLUMNS;

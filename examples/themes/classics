@@ -10,8 +10,9 @@ THEME_USAGE="classics [--speed N] [--color COLOR] [--background COLOR] [NAME|FIL
 #   --color COLOR       a CSS color (red, #3cf...), used instead of each one's
 #                       own colors
 #   --background COLOR  a CSS color; hexadrop, which fills the screen, ignores it
-#   NAME                binaryring, hexadrop, substrate, truchet,
-#                       unknownpleasures or xspirograph (a file of the classics
+#   NAME                binaryring, fiberlamp, gravitywell, halftone, hexadrop,
+#                       hextrail, substrate, truchet, unknownpleasures,
+#                       vermiculate or xspirograph (a file of the classics
 #                       directory, without ".js"). Default "random": another
 #                       one each time
 #   FILE.js             any other one, by its path (with a "/")
@@ -143,6 +144,23 @@ const tools = {
         ctx.fillStyle = color;
         ctx.fillRect(0, 0, 1, 1);
         return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    },
+
+    // `count` colors, each as [r, g, b]: a smooth loop through a few random
+    // ones, or through shades of `color` if there is one.
+    palette(count, color) {
+        const { rand, int, rgb } = tools;
+        const base = color && rgb(color), hue = rand(360);
+        const stops = Array.from({ length: 3 + int(3) }, () => {
+            const shade = 0.25 + rand(0.75);
+            return base ? base.map((c) => c * shade)
+                : rgb(`hsl(${hue + rand(150)} ${35 + rand(50)}% ${35 + rand(35)}%)`);
+        });
+        return Array.from({ length: count }, (_, i) => {
+            const at = i / count * stops.length, from = stops[Math.floor(at)];
+            const to = stops[(Math.floor(at) + 1) % stops.length];
+            return from.map((c, k) => Math.round(c + (to[k] - c) * (at % 1)));
+        });
     },
 
     // Turns step(), meant to run `rate` times per second, into a frame
