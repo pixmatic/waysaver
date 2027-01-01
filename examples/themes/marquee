@@ -51,7 +51,9 @@ declare -A codes=([red]=31 [green]=32 [yellow]=33 [blue]=34 [magenta]=35 [cyan]=
 # Started by waysaver: run this same script in the "terminal" theme next to it.
 if [[ -z ${MARQUEE_IN_TERMINAL:-} ]]; then
     export MARQUEE_IN_TERMINAL=1
-    exec "$(dirname "$(realpath "$0")")/terminal" --lines 36 --background "$background" \
+    viewer=$(dirname "$(realpath "$0")")/terminal
+    [ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+    exec "$viewer" --lines 36 --background "$background" \
         ${transparent:+--transparent} "$0" "${args[@]}"
 fi
 

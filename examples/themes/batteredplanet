@@ -18,4 +18,5 @@ THEME_USAGE="batteredplanet [--speed N] [--scale N|auto]"
 
 # Drawn by the "shader" theme next to this one.
 here=$(dirname "$(realpath "$0")")
+[ -x "$here/shader" ] && [ -r "$here/../shaders/batteredplanet.frag" ] || here=/usr/share/waysaver/themes
 exec "$here/shader" "$here/../shaders/batteredplanet.frag" "$@"

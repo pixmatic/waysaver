@@ -19,4 +19,6 @@ esac
 url="https://www.shadertoy.com/embed/$id?gui=false&paused=false&muted=true"
 
 # Shown by the "web" theme next to this one.
-exec "$(dirname "$(realpath "$0")")/web" "$url"
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$url"

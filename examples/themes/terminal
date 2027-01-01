@@ -25,6 +25,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # no __pycache__ among the themes
+sys.path.append("/usr/share/waysaver/themes")  # if overlay.py isn't next to this
 from overlay import LAYERS, NAME, GLib, color, fail, gi, show
 
 try:

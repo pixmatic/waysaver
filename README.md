@@ -74,8 +74,8 @@ make install                  # or: scripts/install.sh
 |---|---|---|
 | Binary | `/usr/local/bin/waysaver` | `~/.local/bin/waysaver` |
 | systemd user service | `/usr/local/lib/systemd/user/waysaver.service` | `~/.config/systemd/user/waysaver.service` |
-| Example themes | `/usr/local/share/waysaver/themes/` | `~/.config/waysaver/themes/` (your edited copies are kept) |
-| What the shader and classic themes draw | `/usr/local/share/waysaver/shaders/`, `classics/` | `~/.config/waysaver/shaders/`, `classics/` (likewise) |
+| Example themes | `/etc/waysaver/themes/` (their source: `/usr/local/share/waysaver/themes/`) | `~/.config/waysaver/themes/` (your edited copies are kept) |
+| What the shader and classic themes draw | `/etc/waysaver/shaders/`, `classics/` (likewise) | `~/.config/waysaver/shaders/`, `classics/` (likewise) |
 | Enabled | for every user, by the script: `systemctl --global enable waysaver` | by you: `systemctl --user enable --now waysaver` |
 
 The service is a **user** service in both cases: a screensaver must run inside each user's graphical session, which a system service can't reach.
@@ -105,7 +105,7 @@ Notes:
   ExecStart=/usr/local/bin/waysaver --max-restarts 5 600 matrix --color cyan
   ```
 
-- Themes are looked up in `~/.config/waysaver/themes/` first, then in the system-wide `/usr/local/share/waysaver/themes/` and `/usr/share/waysaver/themes/` (`$XDG_DATA_DIRS`), then in `PATH`. To customize a system-wide theme, copy it to your own directory and edit it there.
+- Themes and sets are looked up in `~/.config/waysaver/` first, which is yours, then in `/etc/waysaver/`, for every user; then, themes only, in `PATH`. To customize one, copy it to your own directory and edit it there, or edit it in `/etc` for everyone. To get rid of one, delete it from `/etc/waysaver/themes/`. An update respects both; if it has a new version of one that you edited in `/etc`, it leaves it next to yours as `.pacnew`. `/usr/local/share/waysaver/` (or `/usr/share/waysaver/`) is only the source of the copies in `/etc`: to get one back, copy it from there.
 - The service starts with `graphical-session.target`, which Sway, Hyprland, niri and KDE usually start. Some sessions don't (XFCE, LXQt, labwc...): install with `--autostart` to also add an XDG autostart entry (`~/.config/autostart/` or `/etc/xdg/autostart/`) that starts the service at login. You can also skip the service and add `waysaver 300 blank` to your compositor's autostart, e.g. `exec waysaver 300 blank` in Sway.
 - Installed just for you, `~/.local/bin` must be in your `PATH` to run `waysaver` by name (the service uses the full path, so it doesn't need it). The script warns you if it isn't.
 - To uninstall: `sudo make uninstall`, or `make uninstall` without `sudo` (`scripts/install.sh --uninstall`). Your own themes in `~/.config/waysaver` are kept.
@@ -128,8 +128,9 @@ On desktops that read XDG autostart entries (XFCE, LXQt...), install with `--aut
 
 | Variable | Effect |
 |---|---|
-| `PREFIX=/usr` | Install for every user under this prefix (default `/usr/local` with sudo). Themes go to `$PREFIX/share/waysaver/themes`, which waysaver finds for `/usr` and `/usr/local`. |
+| `PREFIX=/usr` | Install for every user under this prefix (default `/usr/local` with sudo). |
 | `DESTDIR=pkg` | Write the files under `pkg/` to build a package from. Nothing is enabled and `systemctl` isn't run: enabling it (`systemctl --global enable waysaver`) is up to the package. |
+| | With `DESTDIR`, the package also has to keep the copies in `/etc`, by running `$PREFIX/share/waysaver/etc.sh`: `before` and `after` an update, `after` the first install and `remove` before uninstalling. |
 | `SYSTEMD=no` | Don't install the systemd user service (by default it is installed when staging with `DESTDIR`, or when systemd is the init). |
 
 ```sh
@@ -304,6 +305,7 @@ These environment variables apply to any theme, so they stay when you change it.
 | `WAYSAVER_BRIGHTNESS` | 1-100, in percent | `60` | All |
 | `WAYSAVER_SPEED` | `0.5` is half, `2` is double | `1` | Those with a `--speed` option |
 | `WAYSAVER_TITLE` | A text for the top left corner | | All |
+| `WAYSAVER_TITLE_SECONDS` | Seconds until that text goes away; `0`: it stays | | All, 3 if unset |
 
 Unset or empty, there is no limit: the full resolution, 60 frames per second and the theme's own brightness and speed.
 
@@ -325,7 +327,8 @@ The one that comes with waysaver has every installed theme that needs no more ex
 # ~/.config/waysaver/sets/night.toml, for `waysaver 300 set night`
 order = "random"      # or "sequential"
 change = 600          # seconds until the next theme; 0: another one each time the screen is idle
-title = false         # show each theme's title
+title = true          # show each theme's title
+title_seconds = 3     # until it goes away; 0: it stays
 all = false           # true: also all the other themes, as they are
 themes = [
     "starnest --speed 0.5",

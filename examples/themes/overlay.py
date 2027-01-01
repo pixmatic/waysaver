@@ -12,6 +12,7 @@ It also reads the settings that every theme shares, from the environment: see
 
 import ctypes
 import os
+import signal
 import sys
 
 NAME = sys.argv[0]
@@ -79,16 +80,23 @@ class Curtain:
 
     SECONDS = 0.8
 
-    def __init__(self, window):
+    def __init__(self, window, when_open):
+        """`when_open` is called once the theme can be seen."""
+        self.when_open = when_open
         self.fd = os.environ.pop("WAYSAVER_READY_FD", None)
         self.window, self.start = window, None
         if self.fd:
+            self.fd = int(self.fd)
+            os.set_inheritable(self.fd, False)  # only for us, not for WebKit's processes
             window.set_opacity(0)
 
     def open(self):
-        if self.fd and self.start is None:
+        if self.start is None:
             self.start = GLib.get_monotonic_time()
-            self.window.add_tick_callback(self.step)
+            if self.fd:
+                self.window.add_tick_callback(self.step)
+            else:
+                self.when_open()
         return GLib.SOURCE_REMOVE
 
     def step(self, _window, _clock):
@@ -96,17 +104,31 @@ class Curtain:
         self.window.set_opacity(min(1, done))
         if done < 1:
             return GLib.SOURCE_CONTINUE
-        os.close(int(self.fd))
+        os.write(self.fd, b"!")
+        os.close(self.fd)
+        self.when_open()
         return GLib.SOURCE_REMOVE
 
 
 def with_title(widget, title):
-    """The widget with a title over its top left corner."""
-    label = Gtk.Label(label=title, halign=Gtk.Align.START, valign=Gtk.Align.START)
+    """The widget with a title over its top left corner, and a function that
+    makes it fade away in $WAYSAVER_TITLE_SECONDS: 3 if it isn't set; with 0 it
+    stays."""
+    label = Gtk.Label(label=title)
     label.add_css_class("waysaver-title")
+    title = Gtk.Revealer(child=label, reveal_child=True, transition_duration=600,
+                         transition_type=Gtk.RevealerTransitionType.CROSSFADE,
+                         halign=Gtk.Align.START, valign=Gtk.Align.START)
     overlay = Gtk.Overlay(child=widget)
-    overlay.add_overlay(label)
-    return overlay
+    overlay.add_overlay(title)
+
+    seconds = setting("TITLE_SECONDS", 0, 3600)
+    seconds = 3 if seconds is None else seconds
+
+    def count_down():
+        if seconds:
+            GLib.timeout_add(int(seconds * 1000), lambda: title.set_reveal_child(False))
+    return overlay, count_down
 
 
 def show(widget, when_ready=None):
@@ -127,13 +149,13 @@ def show(widget, when_ready=None):
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
-    title = os.environ.get("WAYSAVER_TITLE")
+    title, count_down = os.environ.get("WAYSAVER_TITLE"), lambda: None
     if title:
-        widget = with_title(widget, title)
+        widget, count_down = with_title(widget, title)
 
     loop = GLib.MainLoop()
     window = Gtk.Window(title="waysaver", child=widget, decorated=False)
-    curtain = Curtain(window)
+    curtain = Curtain(window, count_down)
     if when_ready:
         when_ready(curtain.open)
     else:
@@ -158,5 +180,15 @@ def show(widget, when_ready=None):
         window.fullscreen_on_monitor(monitor)
     else:
         window.fullscreen()
+    def give_way():
+        """Another theme covers this one: it goes unseen. Compositors may fade
+        out what closes, above everything else in its layer, so first it goes to
+        the one at the bottom, under the desktop's windows."""
+        if LAYERS:
+            Layer.set_layer(window, Layer.Layer.BACKGROUND)
+        GLib.timeout_add(150, loop.quit)
+        return GLib.SOURCE_REMOVE
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, give_way)
+
     window.present()
     loop.run()

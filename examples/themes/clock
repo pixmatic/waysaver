@@ -45,5 +45,7 @@ number=$(color_index "$color") || fail "--color must be black, red, green, yello
 is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
 # Shown by the "terminal" theme next to this one.
-exec "$(dirname "$(realpath "$0")")/terminal" --lines 24 --background "$background" \
+viewer=$(dirname "$(realpath "$0")")/terminal
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+exec "$viewer" --lines 24 --background "$background" \
     tty-clock -s "$move" -C "$number"

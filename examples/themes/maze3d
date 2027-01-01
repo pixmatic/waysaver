@@ -495,4 +495,6 @@ try {
 EOF
 
 # Shown by the "web" theme next to this one; the page gets the options.
-exec "$(dirname "$(realpath "$0")")/web" "$page" "size=$size" "speed=$speed" "color=$color" "acid=$acid"
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "size=$size" "speed=$speed" "color=$color" "acid=$acid"

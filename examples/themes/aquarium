@@ -30,4 +30,6 @@ done
 is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
 # Shown by the "terminal" theme next to this one.
-exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$background" asciiquarium
+viewer=$(dirname "$(realpath "$0")")/terminal
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+exec "$viewer" --lines 40 --background "$background" asciiquarium

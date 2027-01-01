@@ -161,4 +161,6 @@ EOF
 } > "$page"
 
 # Shown by the "web" theme next to this one; the page gets the options.
-exec "$(dirname "$(realpath "$0")")/web" "$page" "speed=$speed" "color=$color" "background=$background"
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "speed=$speed" "color=$color" "background=$background"

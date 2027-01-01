@@ -18,4 +18,5 @@ THEME_USAGE="noxfire [--speed N] [--scale N|auto]"
 
 # Drawn by the "shader" theme next to this one.
 here=$(dirname "$(realpath "$0")")
+[ -x "$here/shader" ] && [ -r "$here/../shaders/noxfire.frag" ] || here=/usr/share/waysaver/themes
 exec "$here/shader" "$here/../shaders/noxfire.frag" "$@"

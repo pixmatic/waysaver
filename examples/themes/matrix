@@ -41,4 +41,6 @@ color_index "$color" >/dev/null || fail "--color must be black, red, green, yell
 is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
 # Shown by the "terminal" theme next to this one.
-exec "$(dirname "$(realpath "$0")")/terminal" --background "$background" cmatrix -b -C "$color"
+viewer=$(dirname "$(realpath "$0")")/terminal
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+exec "$viewer" --background "$background" cmatrix -b -C "$color"

@@ -1,5 +1,6 @@
-# The themes that `waysaver 300 set` shows. To change it, copy this file to
-# ~/.config/waysaver/sets/ and edit it there. Copied with another name, it is one
+# The themes that `waysaver 300 set` shows. To change it, edit it in
+# /etc/waysaver/sets/, for every user, or a copy in ~/.config/waysaver/sets/, which
+# has priority. Copied with another name, it is one
 # more set: for ~/.config/waysaver/sets/night.toml, run `waysaver 300 set night`.
 
 # How the next theme is chosen:
@@ -14,6 +15,9 @@ change = 60
 
 # Whether to show each theme's title, in the top left corner.
 title = true
+
+# Seconds until the title goes away; with 0, it stays.
+title_seconds = 3
 
 # Whether to include all the installed themes, but those that need something from
 # you (`web` or `video`, for example). Without this line, it is true if there is

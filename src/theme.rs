@@ -14,9 +14,8 @@
 //! showing itself fullscreen on its output, e.g. `mpv --fs --fs-screen-name=...`;
 //! to use `$WAYSAVER_OUTPUT` in its arguments, wrap it in `sh -c '...'`.
 //! A bare name is looked up first in the themes directories (the user's
-//! `$XDG_CONFIG_HOME/waysaver/themes`, then the system-wide ones under
-//! `$XDG_DATA_DIRS`, see `themes_dirs`), then in `PATH`, so themes can be kept
-//! as small scripts and called by name.
+//! `$XDG_CONFIG_HOME/waysaver/themes`, then `/etc/waysaver/themes`), then in
+//! `PATH`, so themes can be kept as small scripts and called by name.
 //!
 //! Each theme also gets a little memory that outlives it (`Memory`), for those
 //! that have to go on where they left off the next time the screen is idle.
@@ -60,8 +59,7 @@ pub const DESCRIPTION: &[&str] = &[
     "<theme...> is a program (and its arguments) to run while the screen is idle,",
     "one instance per monitor (with multimonitor, $WAYSAVER_OUTPUT holds the",
     "monitor's name). A bare name is looked up first in ~/.config/waysaver/themes,",
-    "then in /usr/local/share/waysaver/themes and /usr/share/waysaver/themes (from",
-    "$XDG_CONFIG_HOME and $XDG_DATA_DIRS), then in PATH.",
+    "then in /etc/waysaver/themes, then in PATH.",
     "`blank` means a plain black screen. Options must come before <idle-seconds>.",
 ];
 
@@ -171,20 +169,19 @@ impl Options {
     }
 }
 
-/// The themes directories, in lookup order (XDG base directories): the
-/// user's, `$XDG_CONFIG_HOME/waysaver/themes` (`~/.config/...` by default),
-/// then the system-wide ones, `<dir>/waysaver/themes` for each `<dir>` of
-/// `$XDG_DATA_DIRS` (`/usr/local/share:/usr/share` by default), where a
-/// system-wide install puts them.
+/// The themes directories, in lookup order: the user's,
+/// `$XDG_CONFIG_HOME/waysaver/themes` (`~/.config/...` by default), then the
+/// ones for every user. A system-wide install keeps those in `/etc`, where the
+/// administrator can change or delete them, as copies of the ones it has in
+/// `/usr`, which aren't looked up.
 fn themes_dirs() -> Vec<PathBuf> {
     let var = |name| std::env::var_os(name).filter(|value| !value.is_empty());
     let config = var("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| var("HOME").map(|home| Path::new(&home).join(".config")));
-    let data = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     config
         .into_iter()
-        .chain(std::env::split_paths(&data))
+        .chain([PathBuf::from("/etc")])
         .map(|dir| dir.join("waysaver/themes"))
         .collect()
 }

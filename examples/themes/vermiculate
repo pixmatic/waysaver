@@ -17,4 +17,5 @@ THEME_USAGE="vermiculate [--speed N] [--color COLOR] [--background COLOR]"
 
 # Drawn by the "canvas" theme next to this one.
 here=$(dirname "$(realpath "$0")")
+[ -x "$here/canvas" ] && [ -r "$here/../classics/vermiculate.js" ] || here=/usr/share/waysaver/themes
 exec "$here/canvas" "$here/../classics/vermiculate.js" "$@"

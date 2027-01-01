@@ -370,5 +370,7 @@ start().catch((error) => {
 EOF
 
 # Shown by the "web" theme next to this one; the page gets the options.
-exec "$(dirname "$(realpath "$0")")/web" "$page" "mode=$mode" "color=$color" "background=$background" \
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "mode=$mode" "color=$color" "background=$background" \
     "speed=$speed" "density=$density" "clock=$clock" "knock=$knock"

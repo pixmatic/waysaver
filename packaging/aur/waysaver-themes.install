@@ -1,7 +1,24 @@
+# /etc/waysaver has the themes in use, and /usr/share/waysaver their source. They
+# aren't files of the package, because pacman would bring back the deleted ones.
+_etc=/usr/share/waysaver/etc.sh
+
 post_install() {
+  $_etc after
   cat <<'EOF'
 The waysaver service shows all the themes, one each minute, unless you chose
 another one. If it is running: systemctl --user restart waysaver
-To choose, or make your own set: /usr/share/waysaver/sets/set.toml
+To choose, edit /etc/waysaver/sets/set.toml, or a copy in ~/.config/waysaver/sets.
 EOF
+}
+
+pre_upgrade() {
+  if [ -x $_etc ]; then $_etc before; fi
+}
+
+post_upgrade() {
+  $_etc after
+}
+
+pre_remove() {
+  $_etc remove
 }

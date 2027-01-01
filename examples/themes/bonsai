@@ -33,5 +33,7 @@ is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
 # Shown by the "terminal" theme next to this one.
 # -l: watch it grow; -i: grow a new one when finished.
-exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$background" \
+viewer=$(dirname "$(realpath "$0")")/terminal
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+exec "$viewer" --lines 40 --background "$background" \
     cbonsai -l -i ${message:+-m "$message"}

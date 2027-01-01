@@ -43,7 +43,9 @@ declare -A codes=([black]=30 [red]=31 [green]=32 [yellow]=33 [blue]=34 [magenta]
 # Started by waysaver: run this same script in the "terminal" theme next to it.
 if [[ -z ${JUMPCLOCK_IN_TERMINAL:-} ]]; then
     export JUMPCLOCK_IN_TERMINAL=1
-    exec "$(dirname "$(realpath "$0")")/terminal" --lines 24 --background "$background" \
+    viewer=$(dirname "$(realpath "$0")")/terminal
+    [ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+    exec "$viewer" --lines 24 --background "$background" \
         "$0" "${args[@]}"
 fi
 

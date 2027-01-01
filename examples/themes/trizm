@@ -18,4 +18,5 @@ THEME_USAGE="trizm [--speed N] [--scale N|auto]"
 
 # Drawn by the "shader" theme next to this one.
 here=$(dirname "$(realpath "$0")")
+[ -x "$here/shader" ] && [ -r "$here/../shaders/trizm.frag" ] || here=/usr/share/waysaver/themes
 exec "$here/shader" "$here/../shaders/trizm.frag" "$@"

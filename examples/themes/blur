@@ -70,4 +70,6 @@ img.src = opt.get("image");
 EOF
 
 # Shown by the "web" theme next to this one; the page gets the options.
-exec "$(dirname "$(realpath "$0")")/web" "$page" "image=$name.png" "blur=$blur" "dim=$dim"
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "image=$name.png" "blur=$blur" "dim=$dim"

@@ -25,7 +25,8 @@
 #   PREFIX=/usr   install for every user under PREFIX (default /usr/local
 #                 with sudo, ~/.local and ~/.config without)
 #   DESTDIR=dir   stage the files under dir, to build a package from: nothing
-#                 is enabled and systemctl isn't run
+#                 is enabled and systemctl isn't run. The package has to run
+#                 share/waysaver/etc.sh, which copies the themes to /etc
 #   SYSTEMD=no    don't install the service (default: yes if systemd is the
 #                 init, and always when staging with DESTDIR)
 #
@@ -69,7 +70,7 @@ if [ -n "$PREFIX$DESTDIR$admin" ]; then
     sets=$prefix/share/waysaver/sets
     autostart_dir=/etc/xdg/autostart
 else
-    scope=user  # just for you
+    scope=user prefix=  # just for you
     config=${XDG_CONFIG_HOME:-$HOME/.config}
     bin=$HOME/.local/bin
     units=$config/systemd/user
@@ -111,8 +112,12 @@ if [ -n "$uninstall" ]; then
     user_systemctl disable --now waysaver.service
     global_systemctl disable waysaver.service 2>/dev/null
     rm -fv "$DESTDIR$bin/waysaver" "$DESTDIR$unit" "$DESTDIR$desktop"
-    # The example themes: all of them for everyone; a user's are kept.
-    [ "$scope" = system ] && rm -rfv "$DESTDIR${themes%/themes}"
+    # The example themes: all of them for everyone, but what was changed in /etc;
+    # a user's are kept.
+    if [ "$scope" = system ]; then
+        [ -n "$DESTDIR" ] || [ ! -x "${themes%/themes}/etc.sh" ] || "${themes%/themes}/etc.sh" remove
+        rm -rfv "$DESTDIR${themes%/themes}"
+    fi
     user_systemctl daemon-reload
     if [ "$SYSTEMD" = no ]; then
         echo "Remember to remove waysaver from your compositor's autostart, if you added it."
@@ -148,6 +153,9 @@ install_examples() {
             echo "kept    $target (already there)"
         else
             install -m"$mode" "$file" "$target"
+            # Where the themes look for what isn't next to them.
+            [ "$scope$prefix" = system/usr ] || [ "$scope" = user ] ||
+                sed -i "s|/usr/share/waysaver|$prefix/share/waysaver|" "$target"
             echo "installed $target"
         fi
     done
@@ -156,6 +164,12 @@ install_examples() {
 # The example themes.
 if "$built" --help | grep -q '<theme'; then
     theme=" set"
+    # For every user, waysaver uses the copies in /etc/waysaver: see etc.sh.
+    share=$DESTDIR${themes%/themes}
+    if [ "$scope" = system ] && [ -z "$DESTDIR" ] && [ -d "$share" ]; then
+        [ ! -x "$share/etc.sh" ] || "$share/etc.sh" before
+        rm -rf "$share"
+    fi
     for file in examples/themes/*; do
         case $file in
             *.py) install_examples 644 "$themes" "$file" ;;  # a module, not a theme
@@ -167,6 +181,13 @@ if "$built" --help | grep -q '<theme'; then
     install_examples 644 "$classics" examples/classics/*
     # Lists of themes, for the "set" theme.
     install_examples 644 "$sets" examples/sets/*
+    if [ "$scope" = system ]; then
+        install -m755 scripts/etc.sh "$share/etc.sh"
+        if [ -z "$DESTDIR" ]; then
+            "$share/etc.sh" after
+            echo "copied to /etc/waysaver"
+        fi
+    fi
 else
     theme=  # built without the theme feature: no <theme> argument
 fi

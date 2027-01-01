@@ -38,4 +38,6 @@ done
 color_index "$color" >/dev/null || fail "--color must be black, red, green, yellow, blue, magenta, cyan or white"
 
 # Shown by the "terminal" theme next to this one.
-exec "$(dirname "$(realpath "$0")")/terminal" --transparent cmatrix -b -C "$color"
+viewer=$(dirname "$(realpath "$0")")/terminal
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+exec "$viewer" --transparent cmatrix -b -C "$color"

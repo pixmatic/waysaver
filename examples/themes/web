@@ -22,6 +22,7 @@ import sys
 import urllib.parse
 
 sys.dont_write_bytecode = True  # no __pycache__ among the themes
+sys.path.append("/usr/share/waysaver/themes")  # if overlay.py isn't next to this
 from overlay import NAME, GLib, color, fail, gi, setting, show
 
 try:

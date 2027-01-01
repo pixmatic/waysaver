@@ -18,4 +18,5 @@ THEME_USAGE="fluxcore [--speed N] [--scale N|auto]"
 
 # Drawn by the "shader" theme next to this one.
 here=$(dirname "$(realpath "$0")")
+[ -x "$here/shader" ] && [ -r "$here/../shaders/fluxcore.frag" ] || here=/usr/share/waysaver/themes
 exec "$here/shader" "$here/../shaders/fluxcore.frag" "$@"

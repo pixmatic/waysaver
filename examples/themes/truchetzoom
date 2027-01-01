@@ -18,4 +18,5 @@ THEME_USAGE="truchetzoom [--speed N] [--scale N|auto]"
 
 # Drawn by the "shader" theme next to this one.
 here=$(dirname "$(realpath "$0")")
+[ -x "$here/shader" ] && [ -r "$here/../shaders/truchetzoom.frag" ] || here=/usr/share/waysaver/themes
 exec "$here/shader" "$here/../shaders/truchetzoom.frag" "$@"

@@ -49,4 +49,6 @@ is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
 # Shown by the "terminal" theme next to this one.
 # $colors is an option and its value, or nothing.
-exec "$(dirname "$(realpath "$0")")/terminal" --background "$background" pipes.sh -p "$count" $colors
+viewer=$(dirname "$(realpath "$0")")/terminal
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
+exec "$viewer" --background "$background" pipes.sh -p "$count" $colors
