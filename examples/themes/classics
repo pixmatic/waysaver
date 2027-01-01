@@ -85,8 +85,9 @@ open_page() {
     local url="file://$1#$2" profile
     profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
     if browser=$(command -v google-chrome-stable || command -v chromium); then
-        exec "$browser" --kiosk --no-first-run --no-default-browser-check --ozone-platform=wayland \
-            --user-data-dir="$profile/chrome" "$url"
+        # Extensions forced by a system policy can open a tab over the page.
+        exec "$browser" --kiosk --no-first-run --no-default-browser-check --disable-extensions \
+            --ozone-platform=wayland --user-data-dir="$profile/chrome" "$url"
     elif command -v firefox >/dev/null; then
         mkdir -p "$profile/firefox"
         # A new profile would open the privacy notice in another tab.

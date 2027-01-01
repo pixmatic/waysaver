@@ -35,6 +35,7 @@ case ${browser##*/} in
             browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
         exec "$browser" --kiosk --new-instance --profile "$profile/firefox" "$url" ;;
     *)
-        exec "$browser" --kiosk --no-first-run --no-default-browser-check --ozone-platform=wayland \
-            --user-data-dir="$profile/chrome" "$url" ;;
+        # Extensions forced by a system policy can open a tab over the page.
+        exec "$browser" --kiosk --no-first-run --no-default-browser-check --disable-extensions \
+            --ozone-platform=wayland --user-data-dir="$profile/chrome" "$url" ;;
 esac
