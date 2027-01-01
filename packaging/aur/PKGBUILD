@@ -2,8 +2,8 @@
 
 pkgbase=waysaver
 pkgname=('waysaver' 'waysaver-themes')
-pkgver=1.0.0beta2
-_tag=v1.0.0-beta.2
+pkgver=1.0.0beta3
+_tag=v1.0.0-beta.3
 pkgrel=1
 # The themes' one is the same for all: see package_waysaver-themes.
 arch=('x86_64' 'aarch64')
@@ -11,7 +11,7 @@ url='https://github.com/pixmatic/waysaver'
 license=('GPL-3.0-or-later')
 makedepends=('cargo' 'dbus')
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
-sha256sums=('101421c3564b7906347effa2f2900bacf69f2b3a16ac4e229ed2740364e20979')
+sha256sums=('2da393e756bd3ac59e206325d2af68756d76ed60a22315221c9338448b205e4e')
 
 prepare() {
   cd "$pkgbase-${_tag#v}"
@@ -58,10 +58,7 @@ package_waysaver-themes() {
   optdepends=(
     'cmatrix: matrix and matrix-live themes'
     'figlet: marquee and jumpclock themes'
-    'tty-clock: clock theme'
     'asciiquarium: aquarium theme'
-    'pipes.sh: pipes theme'
-    'cbonsai: bonsai theme'
   )
   install=waysaver-themes.install
 

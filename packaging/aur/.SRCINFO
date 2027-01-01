@@ -1,5 +1,5 @@
 pkgbase = waysaver
-	pkgver = 1.0.0beta2
+	pkgver = 1.0.0beta3
 	pkgrel = 1
 	url = https://github.com/pixmatic/waysaver
 	arch = x86_64
@@ -7,8 +7,8 @@ pkgbase = waysaver
 	license = GPL-3.0-or-later
 	makedepends = cargo
 	makedepends = dbus
-	source = waysaver-1.0.0beta2.tar.gz::https://github.com/pixmatic/waysaver/archive/refs/tags/v1.0.0-beta.2.tar.gz
-	sha256sums = 101421c3564b7906347effa2f2900bacf69f2b3a16ac4e229ed2740364e20979
+	source = waysaver-1.0.0beta3.tar.gz::https://github.com/pixmatic/waysaver/archive/refs/tags/v1.0.0-beta.3.tar.gz
+	sha256sums = 2da393e756bd3ac59e206325d2af68756d76ed60a22315221c9338448b205e4e
 
 pkgname = waysaver
 	pkgdesc = Minimal Wayland screensaver: black screen or any program as a theme, respecting inhibitors
@@ -39,7 +39,4 @@ pkgname = waysaver-themes
 	depends = grim
 	optdepends = cmatrix: matrix and matrix-live themes
 	optdepends = figlet: marquee and jumpclock themes
-	optdepends = tty-clock: clock theme
 	optdepends = asciiquarium: aquarium theme
-	optdepends = pipes.sh: pipes theme
-	optdepends = cbonsai: bonsai theme
