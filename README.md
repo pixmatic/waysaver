@@ -204,12 +204,12 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | WebKitGTK¹ |
 | `shaders` | 27 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | WebKitGTK¹ |
 | `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | WebKitGTK¹ |
-| `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | mpv |
+| `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | libmpv¹ |
 | `terminal` | Any terminal program, e.g. `terminal --lines 30 cmatrix -b` | `--background`, `--transparent`, `--lines`, program | VTE¹ |
 | `web` | Any web page, e.g. your own HTML5 screensaver | URL or file, options for the page | WebKitGTK¹ |
-| `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, ffmpeg, mpv |
+| `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, WebKitGTK¹ |
 
-¹ Libraries, used from Python through PyGObject. They are drawn as an overlay, like the black screen, with `gtk4-layer-shell`; without it, as a fullscreen window, which some compositors open in another workspace. On Arch: `python-gobject`, `python-cairo`, `gtk4-layer-shell`, and `webkitgtk-6.0` or `vte4`. These themes are shown by the `web` and `terminal` ones and the `overlay.py` module, so keep them in the same directory. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
+¹ Libraries, used from Python through PyGObject. They are drawn as an overlay, like the black screen, with `gtk4-layer-shell`; without it, as a fullscreen window, which some compositors open in another workspace. On Arch: `python-gobject`, `python-cairo`, `gtk4-layer-shell`, and `webkitgtk-6.0`, `vte4` or `mpv`. These themes need the `web` and `terminal` ones and the `overlay.py` module, so keep them in the same directory. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
 ² On Wayland only the compositor sees other windows, so a *live* blur is impossible. `blur` takes a snapshot with `grim`, which needs the wlr-screencopy protocol (labwc, Sway, Hyprland, river, niri...; not KDE).
 
 ### Customizing a theme
@@ -267,7 +267,7 @@ Tips learned from the examples:
 - **Terminal programs**: `exec` the `terminal` theme with the program (see `aquarium`). It starts it once the terminal has its final size, which some programs (cmatrix, tty-clock) never check again.
 - **Over the live desktop**: `terminal --transparent` shows the desktop *live* underneath, with windows still updating (unlike X11 screensavers, which drew over a frozen screenshot). See `matrix-live`.
 - **Web pages**: write the page to a file and `exec` the `web` theme with its path and its options as `NAME=VALUE` (see `text3d`).
-- **mpv**: pass `--stop-screensaver=no`. A playing mpv otherwise asks the compositor not to blank, which may wake the screen right away.
+- **mpv**: pass `--stop-screensaver=no` if you run it directly (the `video` theme doesn't need it). A playing mpv otherwise asks the compositor not to blank, which may wake the screen right away.
 - **SDL programs** (pygame, games...): set `SDL_VIDEO_ALLOW_SCREENSAVER=1`, for the same reason.
 - **Several monitors** (`multimonitor`): one instance runs per monitor, with its name in `$WAYSAVER_OUTPUT`, e.g. for `mpv --fs-screen-name`.
 

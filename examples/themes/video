@@ -1,8 +1,8 @@
-#!/bin/sh
+#!/usr/bin/env python3
 THEME_NAME="Video"
 THEME_DESCRIPTION="Videos, animated GIFs or images (a slideshow), shuffled and in a loop."
-THEME_VERSION="1.1"
-THEME_REQUIRES="mpv"
+THEME_VERSION="2.0"
+THEME_REQUIRES="python3 gi libmpv"
 THEME_USAGE="video [--image-time SECONDS] [FILE-OR-FOLDER...]"
 
 # Options:
@@ -10,25 +10,173 @@ THEME_USAGE="video [--image-time SECONDS] [FILE-OR-FOLDER...]"
 #   FILE-OR-FOLDER         default: ~/Videos
 #
 # Example: waysaver 300 video --image-time 30 ~/Pictures/wallpapers ~/Videos/nature
+#
+# It plays whatever mpv does, without sound: it uses its library, libmpv, which
+# decodes in the GPU when it can. mpv draws in our overlay instead of opening a
+# window of its own. overlay.py must be in the same directory.
 
-for dep in $THEME_REQUIRES; do
-    command -v "$dep" >/dev/null || { echo "$0: $dep is not installed" >&2; exit 1; }
-done
+import argparse
+import ctypes
+import locale
+import os
+import random
+import sys
 
-image_time=10
-if [ "${1:-}" = --image-time ]; then
-    [ $# -ge 2 ] || { echo "$0: --image-time needs a value" >&2; exit 2; }
-    image_time=$2
-    shift 2
-fi
-case $image_time in
-    '' | *[!0-9]*) echo "$0: --image-time must be a number of seconds" >&2; exit 2 ;;
-esac
-[ $# -eq 0 ] && set -- "$HOME/Videos"
+sys.dont_write_bytecode = True  # no __pycache__ among the themes
+from overlay import NAME, Gdk, GLib, Gtk, fail, show
 
-# --stop-screensaver=no: a playing mpv otherwise asks the compositor not to
-# blank, which may wake the screen right away. With multimonitor, each
-# instance goes to its own monitor.
-exec mpv --fs --no-osc --no-audio --shuffle --loop-playlist=inf \
-    --image-display-duration="$image_time" --stop-screensaver=no \
-    ${WAYSAVER_OUTPUT:+--fs-screen-name="$WAYSAVER_OUTPUT"} "$@"
+try:
+    mpv = ctypes.CDLL("libmpv.so.2")
+    egl = ctypes.CDLL("libEGL.so.1")
+    gtk = ctypes.CDLL("libgtk-4.so.1")
+except OSError as error:
+    sys.exit(f"{NAME}: libmpv is required, e.g. the mpv or libmpv2 package ({error})")
+
+# --- The part of libmpv we use (client.h, render.h and render_gl.h) -----------
+
+
+class Event(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_int), ("error", ctypes.c_int),
+                ("userdata", ctypes.c_uint64), ("data", ctypes.c_void_p)]
+
+
+class RenderParam(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("data", ctypes.c_void_p)]
+
+
+class OpenGLInit(ctypes.Structure):
+    GetProcAddress = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+    _fields_ = [("get_proc_address", GetProcAddress), ("context", ctypes.c_void_p)]
+
+
+class OpenGLFbo(ctypes.Structure):
+    _fields_ = [("fbo", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+                ("format", ctypes.c_int)]
+
+
+Callback = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+EVENT_NONE, EVENT_SHUTDOWN = 0, 1
+PARAM_END, PARAM_API, PARAM_GL_INIT, PARAM_GL_FBO, PARAM_FLIP_Y = 0, 1, 2, 3, 4
+PARAM_WAYLAND_DISPLAY, PARAM_BLOCK = 9, 12
+GL_FRAMEBUFFER_BINDING = 0x8CA6
+
+mpv.mpv_create.restype = ctypes.c_void_p
+mpv.mpv_error_string.restype = ctypes.c_char_p
+mpv.mpv_wait_event.restype = ctypes.POINTER(Event)
+mpv.mpv_wait_event.argtypes = [ctypes.c_void_p, ctypes.c_double]
+mpv.mpv_set_option_string.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+mpv.mpv_initialize.argtypes = [ctypes.c_void_p]
+mpv.mpv_command.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_char_p)]
+mpv.mpv_set_wakeup_callback.argtypes = [ctypes.c_void_p, Callback, ctypes.c_void_p]
+mpv.mpv_render_context_create.argtypes = [
+    ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.POINTER(RenderParam)]
+mpv.mpv_render_context_set_update_callback.argtypes = [ctypes.c_void_p, Callback, ctypes.c_void_p]
+mpv.mpv_render_context_update.argtypes = [ctypes.c_void_p]
+mpv.mpv_render_context_update.restype = ctypes.c_uint64
+mpv.mpv_render_context_render.argtypes = [ctypes.c_void_p, ctypes.POINTER(RenderParam)]
+mpv.mpv_render_context_report_swap.argtypes = [ctypes.c_void_p]
+egl.eglGetProcAddress.restype = ctypes.c_void_p
+egl.eglGetProcAddress.argtypes = [ctypes.c_char_p]
+gtk.gdk_wayland_display_get_wl_display.restype = ctypes.c_void_p
+gtk.gdk_wayland_display_get_wl_display.argtypes = [ctypes.c_void_p]
+
+
+def check(result):
+    if result < 0:
+        fail(f"mpv: {mpv.mpv_error_string(result).decode()}")
+
+
+def params(*pairs):
+    """A list of render parameters, each a type and a ctypes value."""
+    pointers = [RenderParam(kind, ctypes.cast(ctypes.pointer(value), ctypes.c_void_p)
+                            if not isinstance(value, (ctypes.c_char_p, ctypes.c_void_p))
+                            else ctypes.cast(value, ctypes.c_void_p))
+                for kind, value in pairs]
+    return (RenderParam * (len(pairs) + 1))(*pointers, RenderParam(PARAM_END, None))
+
+
+# --- The player ---------------------------------------------------------------
+
+class Player(Gtk.GLArea):
+    """Plays the files, in a random order and for ever."""
+
+    def __init__(self, files, image_time):
+        super().__init__(auto_render=False)
+        self.files, self.render_context, self.size = files, ctypes.c_void_p(), (1, 1)
+        locale.setlocale(locale.LC_NUMERIC, "C")  # mpv insists; GTK changed it
+        self.mpv = mpv.mpv_create()
+        if not self.mpv:
+            fail("can't start mpv")
+        # idle=once: it waits for the first file, and ends if none can be played.
+        for name, value in {
+                "vo": "libmpv", "hwdec": "auto-safe", "audio": "no", "sub": "no", "osd-level": "0",
+                "idle": "once", "loop-playlist": "inf", "shuffle": "yes",
+                "image-display-duration": str(image_time),
+                "terminal": "yes", "input-terminal": "no", "msg-level": "all=error"}.items():
+            check(mpv.mpv_set_option_string(self.mpv, name.encode(), value.encode()))
+        # mpv calls these from its own threads: they only leave a note for ours.
+        # Kept in the object, or Python would free them.
+        self.on_event = Callback(lambda _: GLib.idle_add(self.events) and None)
+        self.on_frame = Callback(lambda _: GLib.idle_add(self.frame) and None)
+        self.connect("realize", Player.start)
+        self.connect("resize", lambda _, width, height: setattr(self, "size", (width, height)))
+        self.connect("render", Player.draw)
+
+    def start(self):
+        """Once there is an OpenGL context: gives it to mpv and starts playing."""
+        self.make_current()
+        if self.get_error():
+            fail(f"OpenGL: {self.get_error().message}")
+        self.find = OpenGLInit.GetProcAddress(lambda _, name: egl.eglGetProcAddress(name))
+        self.get_integer = ctypes.CFUNCTYPE(None, ctypes.c_uint, ctypes.POINTER(ctypes.c_int))(
+            egl.eglGetProcAddress(b"glGetIntegerv"))
+        # The display lets it pass frames from the decoder without copying them.
+        # hash() of a GObject is its address.
+        display = gtk.gdk_wayland_display_get_wl_display(hash(Gdk.Display.get_default()))
+        check(mpv.mpv_initialize(self.mpv))
+        check(mpv.mpv_render_context_create(ctypes.byref(self.render_context), self.mpv, params(
+            (PARAM_API, ctypes.c_char_p(b"opengl")), (PARAM_GL_INIT, OpenGLInit(self.find, None)),
+            (PARAM_WAYLAND_DISPLAY, ctypes.c_void_p(display)))))
+        mpv.mpv_render_context_set_update_callback(self.render_context, self.on_frame, None)
+        mpv.mpv_set_wakeup_callback(self.mpv, self.on_event, None)
+        for file in self.files:
+            command = [b"loadfile", os.fsencode(file), b"append-play", None]
+            check(mpv.mpv_command(self.mpv, (ctypes.c_char_p * 4)(*command)))
+
+    def events(self):
+        """mpv only stops if it can't play any of the files."""
+        while (event := mpv.mpv_wait_event(self.mpv, 0).contents).id != EVENT_NONE:
+            if event.id == EVENT_SHUTDOWN:
+                fail("nothing to play")
+        return GLib.SOURCE_REMOVE
+
+    def frame(self):
+        if mpv.mpv_render_context_update(self.render_context) & 1:  # there is a new frame
+            self.queue_render()
+        return GLib.SOURCE_REMOVE
+
+    def draw(self, _context):
+        fbo = ctypes.c_int()
+        self.get_integer(GL_FRAMEBUFFER_BINDING, ctypes.byref(fbo))
+        mpv.mpv_render_context_render(self.render_context, params(
+            (PARAM_GL_FBO, OpenGLFbo(fbo.value, *self.size, 0)), (PARAM_FLIP_Y, ctypes.c_int(1)),
+            (PARAM_BLOCK, ctypes.c_int(0))))  # GTK decides when to show it: don't wait
+        mpv.mpv_render_context_report_swap(self.render_context)
+        return True
+
+
+def main():
+    parser = argparse.ArgumentParser(usage=THEME_USAGE)
+    parser.add_argument("--image-time", type=int, default=10)
+    parser.add_argument("files", nargs="*", default=[os.path.expanduser("~/Videos")])
+    args = parser.parse_args()
+    if args.image_time < 1:
+        parser.error("--image-time must be 1 or more")
+    for file in args.files:
+        if "://" not in file and not os.path.exists(file):
+            parser.error(f"no such file: {file}")
+    random.shuffle(args.files)
+    show(Player(args.files, args.image_time))
+
+
+main()

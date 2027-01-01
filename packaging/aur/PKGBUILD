@@ -12,8 +12,8 @@ depends=('dbus' 'gcc-libs' 'glibc')
 makedepends=('cargo')
 optdepends=(
   'vte4: terminal themes (matrix, clock, aquarium, terminal...)'
-  'python-gobject: web and terminal themes'
-  'gtk4-layer-shell: draw the web and terminal themes as an overlay, not a window'
+  'python-gobject: web, terminal and video themes'
+  'gtk4-layer-shell: draw the themes as an overlay, not a window'
   'python-cairo: needed with gtk4-layer-shell'
   'cmatrix: matrix and matrix-live themes'
   'figlet: marquee and jumpclock themes'
@@ -21,8 +21,7 @@ optdepends=(
   'asciiquarium: aquarium theme'
   'pipes.sh: pipes theme'
   'cbonsai: bonsai theme'
-  'ffmpeg: blur theme'
-  'mpv: video and blur themes'
+  'mpv: video theme'
   'grim: blur theme'
   'webkitgtk-6.0: web themes (shaders, classics, maze3d, pipes3d, mandelbrot, web...)'
   'glslviewer: shader theme'

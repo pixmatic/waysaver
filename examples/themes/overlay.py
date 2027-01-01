@@ -1,5 +1,5 @@
-"""Shows a GTK widget all over the monitor. Not a theme: a module for the `web`
-and `terminal` ones, which must be in the same directory.
+"""Shows a GTK widget all over the monitor. Not a theme: a module for the `web`,
+`terminal` and `video` ones, which must be in the same directory.
 
 It is drawn as a layer (with gtk4-layer-shell), like waysaver's own surface,
 so the compositor doesn't treat it as an application: no workspace of its own,
