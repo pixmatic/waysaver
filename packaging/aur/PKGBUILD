@@ -52,7 +52,7 @@ package_waysaver-themes() {
   pkgdesc='Themes for waysaver: shaders, 3D pipes, mazes, clocks, videos, the Matrix...'
   arch=('any')
   # The shaders and classics have the licenses of their authors.
-  license=('GPL-3.0-or-later' 'MIT' 'CC0-1.0' 'HPND-sell-variant')
+  license=('GPL-3.0-or-later' 'MIT' 'CC0-1.0' 'HPND-sell-variant' 'WTFPL')
   depends=('waysaver' 'bash' 'python' 'python-gobject' 'python-cairo' 'gtk4' 'gtk4-layer-shell'
            'webkitgtk-6.0' 'vte4' 'mpv' 'grim')
   optdepends=(
@@ -64,4 +64,8 @@ package_waysaver-themes() {
 
   mkdir -p "$pkgdir/usr/share"
   mv "$srcdir/themes" "$pkgdir/usr/share/waysaver"
+  # Whose each one is, and the texts of their licenses.
+  cd "$pkgbase-${_tag#v}/examples"
+  install -Dm644 shaders/README.md "$pkgdir/usr/share/licenses/$pkgname/shaders.md"
+  install -Dm644 classics/README.md "$pkgdir/usr/share/licenses/$pkgname/classics.md"
 }

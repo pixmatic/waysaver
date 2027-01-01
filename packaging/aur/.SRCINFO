@@ -26,6 +26,7 @@ pkgname = waysaver-themes
 	license = MIT
 	license = CC0-1.0
 	license = HPND-sell-variant
+	license = WTFPL
 	depends = waysaver
 	depends = bash
 	depends = python
