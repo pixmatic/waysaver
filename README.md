@@ -2,6 +2,10 @@
 
 A minimal screensaver for Wayland, written in Rust.
 
+![Some of the themes, one after another: an ocean, 3D pipes, the Matrix, a neon gravity well, a 3D maze and a spinning text](docs/themes.webp)
+
+*Some of the themes: `prococean`, `pipes3d`, `matrix3d`, `neongravity`, `maze3d` and `text3d`. There are [about 60](#themes).*
+
 > **Beta.** waysaver is feature-complete, and its command line and theme convention are not expected to change before 1.0. So far it has been tested on Hyprland and labwc; it should work on any compositor listed under [Requirements](#requirements), but they haven't been tried one by one yet. Reports from Sway, niri, KDE, COSMIC and others are very welcome.
 
 After a period of inactivity it covers the screen with pure black, and removes it as soon as there is activity again. Optionally it can run any program as a theme instead: a video, an animated GIF, a terminal animation, a WebGL page, a GLSL shader...
@@ -55,60 +59,82 @@ Features are independent and can be combined freely.
 
 ## Installing
 
-Build it as yourself (never with `sudo`: cargo and the Rust toolchain are per user), then install it under `/usr/local`, as is usual for software built from source:
+There are three ways. Don't mix them on the same computer.
+
+### On Arch Linux
+
+The recipe in [`packaging/aur/`](packaging/aur) makes two packages: `waysaver`, the program, and `waysaver-themes`, which brings the libraries that the themes draw with. Without the second one, there is only a black screen.
+
+```sh
+cd packaging/aur
+makepkg -si
+systemctl --user enable --now waysaver
+```
+
+### From source, for every user
+
+Build it as yourself (never with `sudo`: cargo and the Rust toolchain are per user), then install it:
 
 ```sh
 make                          # or: cargo build --release --all-features
-sudo make install             # for every user, enabled for all of them (or: sudo scripts/install.sh)
+sudo make install             # or: sudo scripts/install.sh
 ```
 
-Without `sudo`, it installs just for you, under `~/.local` and `~/.config`:
+It is enabled for every user from their next login, as PipeWire is; `systemctl --user start waysaver` starts it right away. The [libraries and programs that the themes need](#installing-the-example-themes) have to be installed apart.
+
+### From source, just for you
+
+The same without `sudo`. Then you enable it:
 
 ```sh
+make
 make install                  # or: scripts/install.sh
+systemctl --user enable --now waysaver
 ```
 
-`make install` runs `scripts/install.sh` and never builds, so cargo doesn't run as root. Script options go in `INSTALL_FLAGS`, e.g. `sudo make install INSTALL_FLAGS=--autostart`; `make uninstall` undoes it (with `sudo` for a system-wide install).
+### Where everything goes
 
-| | `sudo make install` | `make install` |
-|---|---|---|
-| Binary | `/usr/local/bin/waysaver` | `~/.local/bin/waysaver` |
-| systemd user service | `/usr/local/lib/systemd/user/waysaver.service` | `~/.config/systemd/user/waysaver.service` |
-| Example themes | `/etc/waysaver/themes/` (their source: `/usr/local/share/waysaver/themes/`) | `~/.config/waysaver/themes/` (your edited copies are kept) |
-| What the shader and classic themes draw | `/etc/waysaver/shaders/`, `classics/` (likewise) | `~/.config/waysaver/shaders/`, `classics/` (likewise) |
-| Enabled | for every user, by the script: `systemctl --global enable waysaver` | by you: `systemctl --user enable --now waysaver` |
+| | Arch package | `sudo make install` | `make install` |
+|---|---|---|---|
+| Program | `/usr/bin/` | `/usr/local/bin/` | `~/.local/bin/` |
+| Service | `/usr/lib/systemd/user/` | `/usr/local/lib/systemd/user/` | `~/.config/systemd/user/` |
+| **Themes and sets, for every user** | `/etc/waysaver/` | `/etc/waysaver/` | |
+| **Themes and sets, yours** | `~/.config/waysaver/` | `~/.config/waysaver/` | `~/.config/waysaver/` |
+| Source of the ones in `/etc` | `/usr/share/waysaver/` | `/usr/local/share/waysaver/` | |
+| Your changes to the service | `~/.config/systemd/user/waysaver.service.d/` | the same | the same |
+| Enabled | by each user | for every user | by you |
+| To uninstall | `sudo pacman -Rs waysaver waysaver-themes` | `sudo make uninstall` | `make uninstall` |
 
-The service is a **user** service in both cases: a screensaver must run inside each user's graphical session, which a system service can't reach.
+Yours have priority over the ones in `/etc`, and start empty (but with `make install`, which puts all of them there).
 
-- **Installed with `sudo`**, it is enabled globally (as PipeWire is): it starts in every user's session from their next login (`systemctl --user start waysaver` starts it right away). A user who doesn't want it opts out, and the administrator can disable it for everyone:
+- **To change a theme or a set**, copy it from `/etc/waysaver/` to the same folder of `~/.config/waysaver/` and edit it there; or edit it in `/etc`, for everyone.
+- **To get rid of a theme**, delete it from `/etc/waysaver/themes/`.
+- **Updates** respect both. If there is a new version of one that you edited in `/etc`, it is left next to yours as `.pacnew`.
+- **To get one back**, copy it again from its source, which waysaver itself doesn't look into.
+- **Uninstalling** keeps what you changed.
 
-  ```sh
-  systemctl --user mask waysaver              # one user opts out
-  sudo systemctl --global disable waysaver    # disabled for everyone
-  ```
+### Configuring the service
 
-- **Installed just for you**, you enable it yourself, and it starts now and at every login:
+By default it runs `waysaver --ignore-mouse 120 set`: after 2 minutes, [all the themes](#sets-of-themes), one each minute, until a click, the wheel or a key. Without the themes, a black screen.
 
-  ```sh
-  systemctl --user enable --now waysaver
-  ```
+To change the idle time, the theme or the [settings for every theme](#settings-for-every-theme), run `systemctl --user edit waysaver` and write, between its two comments, only what you want different:
 
-Notes:
+```ini
+[Service]
+Environment=WAYSAVER_BRIGHTNESS=100
+ExecStart=
+ExecStart=/usr/bin/waysaver 600 matrix --color cyan
+```
 
-- By default it runs `waysaver --ignore-mouse 120 set`: after 2 minutes, [all the themes](#sets-of-themes), one each minute, until a click, the wheel or a key. Without the themes, a black screen.
-- To change the idle time, the theme or the [settings for every theme](#settings-for-every-theme), run `systemctl --user edit waysaver` and write only what you want different (the empty `ExecStart=` is needed, to clear the original):
+The empty `ExecStart=` clears the original one, which would be added to yours otherwise. Use the path of your program, from the table above. Then:
 
-  ```ini
-  [Service]
-  Environment=WAYSAVER_BRIGHTNESS=100
-  ExecStart=
-  ExecStart=/usr/local/bin/waysaver --max-restarts 5 600 matrix --color cyan
-  ```
+```sh
+systemctl --user restart waysaver
+```
 
-- Themes and sets are looked up in `~/.config/waysaver/` first, which is yours, then in `/etc/waysaver/`, for every user; then, themes only, in `PATH`. To customize one, copy it to your own directory and edit it there, or edit it in `/etc` for everyone. To get rid of one, delete it from `/etc/waysaver/themes/`. An update respects both; if it has a new version of one that you edited in `/etc`, it leaves it next to yours as `.pacnew`. `/usr/local/share/waysaver/` (or `/usr/share/waysaver/`) is only the source of the copies in `/etc`: to get one back, copy it from there.
-- The service starts with `graphical-session.target`, which Sway, Hyprland, niri and KDE usually start. Some sessions don't (XFCE, LXQt, labwc...): install with `--autostart` to also add an XDG autostart entry (`~/.config/autostart/` or `/etc/xdg/autostart/`) that starts the service at login. You can also skip the service and add `waysaver 300 blank` to your compositor's autostart, e.g. `exec waysaver 300 blank` in Sway.
-- Installed just for you, `~/.local/bin` must be in your `PATH` to run `waysaver` by name (the service uses the full path, so it doesn't need it). The script warns you if it isn't.
-- To uninstall: `sudo make uninstall`, or `make uninstall` without `sudo` (`scripts/install.sh --uninstall`). Your own themes in `~/.config/waysaver` are kept.
+It is a **user** service in every case: a screensaver must run inside each user's graphical session, which a system service can't reach. Enabled for everyone, a user opts out with `systemctl --user mask waysaver`, and the administrator disables it with `sudo systemctl --global disable waysaver`.
+
+It starts with `graphical-session.target`, which Sway, Hyprland, niri and KDE usually start. Some sessions don't (XFCE, LXQt, labwc...): install with `INSTALL_FLAGS=--autostart` (`sudo make install INSTALL_FLAGS=--autostart`) to also add an XDG autostart entry that starts the service at login, or skip the service and add `waysaver --ignore-mouse 120 set` to your compositor's autostart.
 
 ### Without systemd
 
@@ -175,7 +201,7 @@ A theme is what waysaver shows instead of black. It is just a program: waysaver 
 
 ### Installing the example themes
 
-This repository ships ready-made themes in [`examples/themes/`](examples/themes). [`scripts/install.sh`](#installing) installs them; to do it by hand, copy them to your themes directory, `~/.config/waysaver/themes/` (`$XDG_CONFIG_HOME/waysaver/themes/`), and call them by name:
+This repository ships ready-made themes in [`examples/themes/`](examples/themes). [Installing](#installing) waysaver installs them too; to do it by hand, copy them to your themes directory, `~/.config/waysaver/themes/` (`$XDG_CONFIG_HOME/waysaver/themes/`), and call them by name:
 
 ```sh
 mkdir -p ~/.config/waysaver/themes
@@ -185,7 +211,7 @@ cp -r examples/shaders examples/classics examples/sets ~/.config/waysaver/    # 
 waysaver 300 matrix
 ```
 
-A bare name is looked up in the themes directory first, then in `PATH`.
+A bare name is looked up in `~/.config/waysaver/themes/`, then in `/etc/waysaver/themes/`, then in `PATH`.
 
 | Theme | Shows | Options | Needs |
 |---|---|---|---|
