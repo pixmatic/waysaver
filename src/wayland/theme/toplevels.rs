@@ -180,10 +180,10 @@ impl Dispatch<WlCallback, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let Some(watch) = &mut state.theme.toplevels.watch
-            && watch.listed.as_ref() == Some(callback)
-        {
-            watch.listed = None;
+        if let Some(watch) = &mut state.theme.toplevels.watch {
+            if watch.listed.as_ref() == Some(callback) {
+                watch.listed = None;
+            }
         }
     }
 }

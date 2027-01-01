@@ -2,7 +2,7 @@
 
 A minimal screensaver for Wayland, written in Rust.
 
-> **Beta.** waysaver is feature-complete, and its command line and theme convention are not expected to change before 1.0. So far it has been tested on labwc (also nested, through `scripts/nested.sh`); it should work on any compositor listed under [Requirements](#requirements), but they haven't been tried one by one yet. Reports from Sway, Hyprland, niri, KDE, COSMIC and others are very welcome.
+> **Beta.** waysaver is feature-complete, and its command line and theme convention are not expected to change before 1.0. So far it has been tested on Hyprland and labwc; it should work on any compositor listed under [Requirements](#requirements), but they haven't been tried one by one yet. Reports from Sway, niri, KDE, COSMIC and others are very welcome.
 
 After a period of inactivity it covers the screen with pure black, and removes it as soon as there is activity again. Optionally it can run any program as a theme instead: a video, an animated GIF, a terminal animation, a WebGL page, a GLSL shader...
 
@@ -494,6 +494,7 @@ To also see every Wayland message, run it with `WAYLAND_DEBUG=1`.
 
 - `scripts/check.sh`: formatting, then clippy (no warnings) and tests for **every combination** of features. Needs [cargo-hack](https://github.com/taiki-e/cargo-hack).
 - `scripts/nested.sh`: runs waysaver inside a nested labwc (in a window, with its own D-Bus session), so it can be tested without blanking your real screen. `OUTPUTS=2 FEATURES=multimonitor scripts/nested.sh 5` gives two virtual monitors; inside, F1/F2 add or remove monitors.
+- `scripts/invisible.sh`: runs a test script in Hyprland or labwc without any screen, with a virtual keyboard, mouse and monitors, while you go on using yours.
 - Each feature lives in its own files, with an empty stub (`*_off.rs`) used when it is disabled; the core code has no `#[cfg]`. See the module documentation in `src/main.rs`.
 
 ## License

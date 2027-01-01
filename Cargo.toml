@@ -1,6 +1,6 @@
 [package]
 name = "waysaver"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 edition = "2024"
 # Set by wayland-protocols; checked by building every feature with it.
 rust-version = "1.86"
@@ -19,6 +19,7 @@ include = [
     "/examples/classics",
     "/examples/sets",
     "/scripts/install.sh",
+    "/scripts/etc.sh",
     "/Makefile",
     "/Cargo.lock",
     "/README.md",
