@@ -16,12 +16,19 @@ THEME_USAGE="web [URL|FILE [NAME=VALUE...]]"
 # The other themes made of web pages (text3d, maze3d, shaders...) run this one
 # to show theirs, so it must be in the same directory.
 
+import ctypes
 import os
 import pathlib
 import sys
 import urllib.parse
 
 NAME = sys.argv[0]
+try:
+    # It must be loaded before GTK, which loads libwayland.
+    ctypes.CDLL("libgtk4-layer-shell.so.0")
+    LAYERS = True
+except OSError:
+    LAYERS = False
 try:
     import gi
     gi.require_version("Gdk", "4.0")
@@ -31,12 +38,42 @@ try:
 except (ImportError, ValueError) as error:
     sys.exit(f"{NAME}: PyGObject and WebKitGTK 6.0 are required, e.g. the python-gobject "
              f"and webkitgtk-6.0 packages ({error})")
+if LAYERS:
+    try:
+        import cairo
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell as Layer
+        LAYERS = Layer.is_supported()
+    except (ImportError, ValueError):
+        LAYERS = False
 
 
 def monitor(name):
     """The monitor with that connector name (e.g. HDMI-A-1), if any."""
     monitors = Gdk.Display.get_default().get_monitors()
     return next((m for m in monitors if m.get_connector() == name), None)
+
+
+def cover(window, target):
+    """Makes the window cover its monitor: as a layer, like waysaver's own black
+    screen, which the compositor doesn't treat as an application (no workspace,
+    no opening animation), or else as a fullscreen window."""
+    if LAYERS:
+        Layer.init_for_window(window)
+        Layer.set_namespace(window, "waysaver-theme")
+        Layer.set_layer(window, Layer.Layer.OVERLAY)
+        Layer.set_exclusive_zone(window, -1)  # over the panels too
+        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(window, edge, True)
+        if target:
+            Layer.set_monitor(window, target)
+        # It may end up above waysaver's surface, which is the one that wakes
+        # the screen: let the mouse through (layers get no keyboard by default).
+        window.connect("map", lambda _: window.get_surface().set_input_region(cairo.Region()))
+    elif target:
+        window.fullscreen_on_monitor(target)
+    else:
+        window.fullscreen()
 
 
 def fail(message):
@@ -89,11 +126,7 @@ def main():
     loop = GLib.MainLoop()
     window = Gtk.Window(title="waysaver", child=view, decorated=False)
     window.connect("close-request", lambda _window: loop.quit())
-    target = monitor(os.environ.get("WAYSAVER_OUTPUT"))
-    if target:
-        window.fullscreen_on_monitor(target)
-    else:
-        window.fullscreen()
+    cover(window, monitor(os.environ.get("WAYSAVER_OUTPUT")))
     view.load_uri(url)
     window.present()
     loop.run()

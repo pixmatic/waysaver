@@ -208,7 +208,7 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `web` | Any web page, e.g. your own HTML5 screensaver | URL or file, options for the page | WebKitGTK¹ |
 | `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, ffmpeg, mpv |
 
-¹ The web engine, as a library: `webkitgtk-6.0` and PyGObject (on Arch, `webkitgtk-6.0` and `python-gobject`; on Debian and Ubuntu, `gir1.2-webkit-6.0` and `python3-gi`). These themes are shown by `web`, so keep it in the same directory. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
+¹ The web engine, as a library: `webkitgtk-6.0` and PyGObject (on Arch, `webkitgtk-6.0` and `python-gobject`; on Debian and Ubuntu, `gir1.2-webkit-6.0` and `python3-gi`). These themes are shown by `web`, so keep it in the same directory. With `gtk4-layer-shell` (and `python-cairo`) they are drawn as an overlay, like the black screen; without it, as a fullscreen window, which some compositors open in another workspace. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
 ² On Wayland only the compositor sees other windows, so a *live* blur is impossible. `blur` takes a snapshot with `grim`, which needs the wlr-screencopy protocol (labwc, Sway, Hyprland, river, niri...; not KDE).
 
 ### Customizing a theme
