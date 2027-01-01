@@ -49,7 +49,7 @@ lavfi() { ffmpeg -loglevel error -f lavfi "$@"; }
 
 # --- Helpers ------------------------------------------------------------------
 # What some themes need, as a program `run` can look for.
-BROWSER=$(command -v google-chrome-stable || command -v chromium || command -v firefox || echo chromium)
+WEBKIT=$(python3 -c 'import gi; gi.require_version("WebKit", "6.0")' >/dev/null 2>&1 && echo python3 || echo webkitgtk-6.0)
 PYGAME=$(python3 -c 'import pygame' >/dev/null 2>&1 && echo python3 || echo pygame)
 
 pid=
@@ -117,20 +117,19 @@ run video             mpv           video        "$DIR/video.mp4" "$DIR/anim.gif
 run video-slides      mpv           video        --image-time 2 "$DIR/slides/"
 
 # 3D and shaders
-run text3d            "$BROWSER"    text3d       --color gold --background "#102030" "waysaver"
-run maze3d            "$BROWSER"    maze3d       --size 6 --speed 1.5 --color 30
-run matrix3d          "$BROWSER"    matrix3d     --color "#3cf" --mode hex --clock
+run text3d            "$WEBKIT"     text3d       --color gold --background "#102030" "waysaver"
+run maze3d            "$WEBKIT"     maze3d       --size 6 --speed 1.5 --color 30
+run matrix3d          "$WEBKIT"     matrix3d     --color "#3cf" --mode hex --clock
 run pipes3d           "$PYGAME"     pipes3d      --speed 30 --background 0a1020
 run shader            glslViewer    shader
-run shadertoy         "$BROWSER"    shadertoy
-run shaders           "$BROWSER"    shaders      --speed 0.5 prococean
-run shaders-random    "$BROWSER"    shaders
-run classics          "$BROWSER"    classics     --color gold --background "#102030" xspirograph
-run classics-random   "$BROWSER"    classics
+run shadertoy         "$WEBKIT"     shadertoy
+run shaders           "$WEBKIT"     shaders      --speed 0.5 prococean
+run shaders-random    "$WEBKIT"     shaders
+run classics          "$WEBKIT"     classics     --color gold --background "#102030" xspirograph
+run classics-random   "$WEBKIT"     classics
 
-# Web pages, with each browser
-run web               "$BROWSER"    web
-run web-firefox       firefox       web          --browser firefox
+# Web pages
+run web               "$WEBKIT"     web
 
 # A snapshot of the desktop
 run blur              grim          blur         --dim 30 60
@@ -170,4 +169,4 @@ for r in "${results[@]}"; do
 done
 echo
 echo "Sample files and logs are in $DIR; delete it when done."
-echo "Browser profiles of the web themes are in ${XDG_CACHE_HOME:-$HOME/.cache}/waysaver."
+echo "The pages of the web themes are in ${XDG_CACHE_HOME:-$HOME/.cache}/waysaver."

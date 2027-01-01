@@ -22,8 +22,8 @@ optdepends=(
   'mpv: video and blur themes'
   'grim: blur theme'
   'python-pygame: pipes3d theme'
-  'chromium: browser themes (text3d, maze3d, shadertoy, web), or firefox'
-  'firefox: browser themes (text3d, maze3d, shadertoy, web), or chromium'
+  'webkitgtk-6.0: web themes (text3d, maze3d, matrix3d, shaders, classics, shadertoy, web)'
+  'python-gobject: web themes (text3d, maze3d, matrix3d, shaders, classics, shadertoy, web)'
   'glslviewer: shader theme'
 )
 install=waysaver.install

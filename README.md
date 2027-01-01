@@ -196,24 +196,24 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `bonsai` | A bonsai tree growing | `--message`, `--background` | foot, cbonsai |
 | `mandelbrot` | An endless zoom into the Mandelbrot set | | ffplay |
 | `life` | Conway's Game of Life | `--color`, `--background` | ffplay |
-| `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | a browser¹ |
-| `maze3d` | A walk through a random 3D maze, sometimes upside down | `--size`, `--speed`, `--color`, `--acid` | a browser¹ |
-| `matrix3d` | The Matrix rain in 3D | `--mode`, `--color`, `--background`, `--speed`, `--density`, `--clock`, `--knock` | a browser¹ |
+| `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | WebKitGTK¹ |
+| `maze3d` | A walk through a random 3D maze, sometimes upside down | `--size`, `--speed`, `--color`, `--acid` | WebKitGTK¹ |
+| `matrix3d` | The Matrix rain in 3D | `--mode`, `--color`, `--background`, `--speed`, `--density`, `--clock`, `--knock` | WebKitGTK¹ |
 | `pipes3d` | 3D pipes growing until they fill the screen, with valves and gauges | `--speed`, `--pipes`, `--size`, `--background` | python, pygame |
 | `shader` | A GLSL fragment shader (a plasma one by default) | file | glslViewer |
-| `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | a browser¹ |
-| `shaders` | 27 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | a browser¹ |
-| `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | a browser¹ |
+| `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | WebKitGTK¹ |
+| `shaders` | 27 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | WebKitGTK¹ |
+| `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | WebKitGTK¹ |
 | `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | mpv |
-| `web` | Any web page, e.g. your own HTML5 screensaver | `--browser`, URL | a browser¹ |
+| `web` | Any web page, e.g. your own HTML5 screensaver | URL or file, options for the page | WebKitGTK¹ |
 | `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, ffmpeg, mpv |
 
-¹ Chrome, Chromium or Firefox. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
+¹ The web engine, as a library: `webkitgtk-6.0` and PyGObject (on Arch, `webkitgtk-6.0` and `python-gobject`; on Debian and Ubuntu, `gir1.2-webkit-6.0` and `python3-gi`). These themes are shown by `web`, so keep it in the same directory. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
 ² On Wayland only the compositor sees other windows, so a *live* blur is impossible. `blur` takes a snapshot with `grim`, which needs the wlr-screencopy protocol (labwc, Sway, Hyprland, river, niri...; not KDE).
 
 ### Customizing a theme
 
-Everything after the theme's name is passed to it, so each theme takes its own options. Its first lines list them, with an example. Colors are names (`red`, `cyan`...) for terminal themes, `RRGGBB` for backgrounds, and any CSS color in browser themes.
+Everything after the theme's name is passed to it, so each theme takes its own options. Its first lines list them, with an example. Colors are names (`red`, `cyan`...) for terminal themes, `RRGGBB` for backgrounds, and any CSS color in web themes.
 
 ```sh
 waysaver 300 matrix --color cyan --background 001018
@@ -255,7 +255,7 @@ exec foot -o colors-dark.background="$background" --fullscreen sh -c 'sleep 0.3;
 ```
 
 - **Metadata** goes at the top, one `THEME_*="value"` per line, with **literal values** (no `$HOME`, no `$(...)`), so it can be read without running the theme: `grep -H '^THEME_DESCRIPTION' ~/.config/waysaver/themes/*`.
-- `THEME_REQUIRES` lists the programs the theme needs; checking them makes a missing one show up clearly in the logs. Alternatives are written `a|b` and checked by the theme itself (see `web`).
+- `THEME_REQUIRES` lists the programs the theme needs; checking them makes a missing one show up clearly in the logs. Python modules and libraries are checked by the theme itself (see `web` and `pipes3d`).
 - `THEME_USAGE` shows its options, which it parses itself from its arguments. Check them **before** starting anything slow, and exit with an error message: it reaches waysaver's log.
 - **`exec`** the final program, so it is the process waysaver stops on wake (waysaver stops the whole process group anyway).
 - It must show itself **fullscreen** and keep running; one that exits within 2 seconds is considered broken (that monitor goes black). See [how themes work](#how-themes-work).
@@ -265,7 +265,7 @@ Tips learned from the examples:
 
 - **Terminal programs** (`foot` is a small, Wayland-native terminal): start them after `sleep 0.3`, so the terminal is already fullscreen. Some (cmatrix, tty-clock) keep the size they started with and would only draw in an 80x24 corner.
 - **Over the live desktop**: a transparent window shows the desktop *live* underneath, with windows still updating (unlike X11 screensavers, which drew over a frozen screenshot). With foot: `-o colors-dark.alpha=0.0 -o colors-dark.alpha-mode=all -o csd.preferred=none --maximized`. Maximized, because at least on labwc a fullscreen window is drawn opaque.
-- **Browsers**: use a separate profile (`--user-data-dir`, or Firefox's `--profile` with `--new-instance`). Otherwise the page is handed to the browser you already have open and the process exits at once.
+- **Web pages**: write the page to a file and `exec` the `web` theme with its path and its options as `NAME=VALUE` (see `text3d`).
 - **mpv**: pass `--stop-screensaver=no`. A playing mpv otherwise asks the compositor not to blank, which may wake the screen right away.
 - **SDL programs** (pygame, games...): set `SDL_VIDEO_ALLOW_SCREENSAVER=1`, for the same reason.
 - **Several monitors** (`multimonitor`): one instance runs per monitor, with its name in `$WAYSAVER_OUTPUT`, e.g. for `mpv --fs-screen-name`.
@@ -304,7 +304,7 @@ waysaver --ignore-mouse 600 blank
   - with an error or a signal, it is restarted up to `--max-restarts` times in a row (default 3) on that monitor; after that the monitor goes black. The count starts over at every idle period.
 
   When a theme gives up, the warning includes its last error lines, which usually say why.
-- Many programs ask not to be interrupted while they run (SDL games and players, browsers...). Requests made **through D-Bus** by the theme itself are recognized and ignored. Requests made **through Wayland** (`zwp_idle_inhibit`, e.g. mpv) can't be told apart, because the compositor handles them: they may wake the screen right away. Disable them in the theme (`mpv --stop-screensaver=no`).
+- Many programs ask not to be interrupted while they run (SDL games, video players...). Requests made **through D-Bus** by the theme itself are recognized and ignored. Requests made **through Wayland** (`zwp_idle_inhibit`, e.g. mpv) can't be told apart, because the compositor handles them: they may wake the screen right away. Disable them in the theme (`mpv --stop-screensaver=no`).
 - `--backdrop` puts a black surface below the theme so the desktop isn't visible while it starts. It needs the compositor to stack fullscreen windows above the `top` layer; otherwise the black would hide the theme.
 
 ## Inhibitors

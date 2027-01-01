@@ -2,7 +2,7 @@
 THEME_NAME="3D text"
 THEME_DESCRIPTION="Your text with depth, spinning in 3D while it drifts around the screen."
 THEME_VERSION="1.1"
-THEME_REQUIRES="google-chrome-stable|chromium|firefox"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="text3d [--font FONT] [--color COLOR] [--background COLOR] [--speed N] [TEXT...]"
 
 # Options:
@@ -16,7 +16,7 @@ THEME_USAGE="text3d [--font FONT] [--color COLOR] [--background COLOR] [--speed 
 # Example: waysaver 300 text3d --font "DejaVu Serif" --color gold --background "#102030" "Hello"
 #
 # The page is plain HTML and JavaScript (no libraries, no network), written to
-# the cache directory and opened in a kiosk-mode browser.
+# the cache directory and shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
@@ -34,43 +34,6 @@ while (($#)); do
 done
 text=${*:-waysaver}
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
-
-# Percent-encodes $1 for a URL (byte by byte, so UTF-8 text survives).
-urlencode() {
-    local LC_ALL=C s=$1 i c out=
-    for ((i = 0; i < ${#s}; i++)); do
-        c=${s:i:1}
-        case $c in
-            [a-zA-Z0-9.~_-]) out+=$c ;;
-            *) printf -v c '%%%02X' "'$c"; out+=$c ;;
-        esac
-    done
-    printf '%s' "$out"
-}
-
-# Opens the page file $1 with the URL fragment $2 (the options) in the first
-# browser found, in kiosk mode. Each monitor gets its own browser profile, so
-# the page isn't handed over to a browser that is already open (the process
-# would exit at once).
-open_page() {
-    local url="file://$1#$2" profile
-    profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
-    if browser=$(command -v google-chrome-stable || command -v chromium); then
-        # Extensions forced by a system policy can open a tab over the page.
-        exec "$browser" --kiosk --no-first-run --no-default-browser-check --disable-extensions \
-            --ozone-platform=wayland --user-data-dir="$profile/chrome" "$url"
-    elif command -v firefox >/dev/null; then
-        mkdir -p "$profile/firefox"
-        # A new profile would open the privacy notice in another tab.
-        printf 'user_pref("%s", %s);\n' \
-            datareporting.policy.dataSubmissionPolicyBypassNotification true \
-            datareporting.healthreport.uploadEnabled false \
-            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
-        exec firefox --kiosk --new-instance --profile "$profile/firefox" "$url"
-    fi
-    echo "$0: Chrome, Chromium or Firefox is required" >&2
-    exit 1
-}
 
 page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/text3d.html
 mkdir -p "${page%/*}"
@@ -187,4 +150,6 @@ document.fonts.load(`bold 10px "${FONT}"`).finally(() => {
 </script>
 EOF
 
-open_page "$page" "text=$(urlencode "$text")&font=$(urlencode "$font")&color=$(urlencode "$color")&background=$(urlencode "$background")&speed=$speed"
+# Shown by the "web" theme next to this one; the page gets the options.
+exec "$(dirname "$(realpath "$0")")/web" "$page" "text=$text" "font=$font" "color=$color" \
+    "background=$background" "speed=$speed"

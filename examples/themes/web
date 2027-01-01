@@ -1,47 +1,102 @@
-#!/bin/sh
+#!/usr/bin/env python3
 THEME_NAME="Web page"
-THEME_DESCRIPTION="A web page (WebGL, HTML5...) in a kiosk-mode browser."
-THEME_VERSION="1.1"
-THEME_REQUIRES="google-chrome-stable|chromium|firefox"
-THEME_USAGE="web [--browser chrome|chromium|firefox] [URL]"
+THEME_DESCRIPTION="A web page (WebGL, HTML5...), fullscreen."
+THEME_VERSION="2.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="web [URL|FILE [NAME=VALUE...]]"
 
-# Options:
-#   --browser NAME   which browser to use; default: the first one installed,
-#                    in the order above (alternatives are separated by "|")
-#   URL              default: a WebGL aquarium
+#   URL or FILE   the page to show; default: a WebGL aquarium (needs Internet)
+#   NAME=VALUE    options for a page of yours, which finds them in its address:
+#                 new URLSearchParams(location.hash.slice(1)).get("NAME")
 #
-# Example: waysaver 300 web --browser firefox file:///home/me/screensaver/index.html
+# Example: waysaver 300 web ~/screensaver/index.html
+#
+# A bare window with WebKitGTK, the web engine distributions package as a
+# library. Nothing is kept between runs: no cookies, no cache, no history.
+# The other themes made of web pages (text3d, maze3d, shaders...) run this one
+# to show theirs, so it must be in the same directory.
 
-want=
-if [ "${1:-}" = --browser ]; then
-    [ $# -ge 2 ] || { echo "$0: --browser needs a value" >&2; exit 2; }
-    want=$2
-    shift 2
-fi
-url=${1:-https://webglsamples.org/aquarium/aquarium.html}
+import os
+import pathlib
+import sys
+import urllib.parse
 
-case $want in
-    '') browser=$(command -v google-chrome-stable || command -v chromium || command -v firefox) ;;
-    chrome) browser=$(command -v google-chrome-stable) ;;
-    chromium | firefox) browser=$(command -v "$want") ;;
-    *) echo "$0: --browser must be chrome, chromium or firefox" >&2; exit 2 ;;
-esac
-[ -n "$browser" ] || { echo "$0: ${want:-Chrome, Chromium or Firefox} is not installed" >&2; exit 1; }
+NAME = sys.argv[0]
+try:
+    import gi
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Gdk, GLib, Gtk, WebKit
+except (ImportError, ValueError) as error:
+    sys.exit(f"{NAME}: PyGObject and WebKitGTK 6.0 are required, e.g. the python-gobject "
+             f"and webkitgtk-6.0 packages ({error})")
 
-# Each monitor gets its own browser profile, so the page isn't handed over to
-# a browser that is already open (the process would exit at once).
-profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
-case ${browser##*/} in
-    firefox)
-        mkdir -p "$profile/firefox"
-        # A new profile would open the privacy notice in another tab.
-        printf 'user_pref("%s", %s);\n' \
-            datareporting.policy.dataSubmissionPolicyBypassNotification true \
-            datareporting.healthreport.uploadEnabled false \
-            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
-        exec "$browser" --kiosk --new-instance --profile "$profile/firefox" "$url" ;;
-    *)
-        # Extensions forced by a system policy can open a tab over the page.
-        exec "$browser" --kiosk --no-first-run --no-default-browser-check --disable-extensions \
-            --ozone-platform=wayland --user-data-dir="$profile/chrome" "$url" ;;
-esac
+
+def monitor(name):
+    """The monitor with that connector name (e.g. HDMI-A-1), if any."""
+    monitors = Gdk.Display.get_default().get_monitors()
+    return next((m for m in monitors if m.get_connector() == name), None)
+
+
+def fail(message):
+    """Ends with an error, so waysaver restarts the theme or turns black."""
+    print(f"{NAME}: {message}", file=sys.stderr, flush=True)
+    os._exit(1)
+
+
+def usage(message):
+    print(f"{NAME}: {message}\nusage: {THEME_USAGE}", file=sys.stderr)
+    sys.exit(2)
+
+
+def address(page, options):
+    """The full URL of a page, with its options as the fragment."""
+    if page.startswith("-"):
+        usage(f"unknown option: {page}")
+    if "://" not in page:
+        path = pathlib.Path(page).resolve()
+        if not path.is_file():
+            usage(f"no such file: {page}")
+        page = path.as_uri()
+    if not options:
+        return page
+    if not all("=" in option for option in options):
+        usage("the page's options must be NAME=VALUE")
+    return page + "#" + urllib.parse.urlencode([tuple(o.split("=", 1)) for o in options])
+
+
+def main():
+    page, *options = sys.argv[1:] or ["https://webglsamples.org/aquarium/aquarium.html"]
+    url = address(page, options)
+    GLib.set_prgname("waysaver-web")  # the window's app-id, for window rules
+    if not Gtk.init_check():
+        sys.exit(f"{NAME}: can't open the display")
+
+    settings = WebKit.Settings(
+        enable_webgl=True,
+        hardware_acceleration_policy=WebKit.HardwareAccelerationPolicy.ALWAYS,
+        media_playback_requires_user_gesture=False,
+    )
+    view = WebKit.WebView(
+        network_session=WebKit.NetworkSession.new_ephemeral(), settings=settings, is_muted=True)
+    black = Gdk.RGBA()
+    black.parse("black")
+    view.set_background_color(black)  # rather than white, while it loads
+    view.connect("load-failed", lambda _view, _event, uri, error: fail(f"{uri}: {error.message}"))
+    view.connect("web-process-terminated", lambda _view, _reason: fail("the web engine crashed"))
+
+    loop = GLib.MainLoop()
+    window = Gtk.Window(title="waysaver", child=view, decorated=False)
+    window.connect("close-request", lambda _window: loop.quit())
+    target = monitor(os.environ.get("WAYSAVER_OUTPUT"))
+    if target:
+        window.fullscreen_on_monitor(target)
+    else:
+        window.fullscreen()
+    view.load_uri(url)
+    window.present()
+    loop.run()
+
+
+main()

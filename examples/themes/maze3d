@@ -2,7 +2,7 @@
 THEME_NAME="3D maze"
 THEME_DESCRIPTION="A walk through a random 3D maze, from one end to the other, then a new maze."
 THEME_VERSION="2.0"
-THEME_REQUIRES="google-chrome-stable|chromium|firefox"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="maze3d [--size N] [--speed N] [--color HUE] [--acid]"
 
 # Options:
@@ -15,7 +15,7 @@ THEME_USAGE="maze3d [--size N] [--speed N] [--color HUE] [--acid]"
 # Example: waysaver 300 maze3d --size 20 --speed 0.7 --color 30
 #
 # The page is plain HTML and JavaScript (no libraries, no network), written to
-# the cache directory and opened in a kiosk-mode browser. The maze is drawn by a
+# the cache directory and shown by the "web" theme. The maze is drawn by a
 # WebGL shader that casts a ray per pixel; the bricks, the floor and the rest
 # are computed there too, without any image. The solids that float in the way
 # turn the world upside down, an idea of the classic mazes of the nineties.
@@ -35,30 +35,6 @@ done
 [[ $size =~ ^[0-9]+$ ]] && ((size >= 4 && size <= 40)) || fail "--size must be 4-40"
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 [[ -z $color ]] || { [[ $color =~ ^[0-9]+$ ]] && ((color <= 360)); } || fail "--color must be a hue, 0-360"
-
-# Opens the page file $1 with the URL fragment $2 (the options) in the first
-# browser found, in kiosk mode. Each monitor gets its own browser profile, so
-# the page isn't handed over to a browser that is already open (the process
-# would exit at once).
-open_page() {
-    local url="file://$1#$2" profile
-    profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
-    if browser=$(command -v google-chrome-stable || command -v chromium); then
-        # Extensions forced by a system policy can open a tab over the page.
-        exec "$browser" --kiosk --no-first-run --no-default-browser-check --disable-extensions \
-            --ozone-platform=wayland --user-data-dir="$profile/chrome" "$url"
-    elif command -v firefox >/dev/null; then
-        mkdir -p "$profile/firefox"
-        # A new profile would open the privacy notice in another tab.
-        printf 'user_pref("%s", %s);\n' \
-            datareporting.policy.dataSubmissionPolicyBypassNotification true \
-            datareporting.healthreport.uploadEnabled false \
-            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
-        exec firefox --kiosk --new-instance --profile "$profile/firefox" "$url"
-    fi
-    echo "$0: Chrome, Chromium or Firefox is required" >&2
-    exit 1
-}
 
 page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/maze3d.html
 mkdir -p "${page%/*}"
@@ -420,7 +396,7 @@ function faces() {
 }
 
 function setup() {
-    if (!gl) throw new Error("This browser has no WebGL 2");
+    if (!gl) throw new Error("No WebGL 2 here");
     const program = gl.createProgram();
     const vertex = "#version 300 es\nin vec2 position;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); }";
     const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, document.getElementById("shader").textContent]]
@@ -480,7 +456,7 @@ function draw(time) {
 }
 
 // Every 30 frames, lowers the resolution if they came slower than 30 per
-// second. The first ones (the browser starting) don't count.
+// second. The first ones (the engine starting) don't count.
 let count = 0, slow = 0;
 function adapt(ms) {
     if (count++ < 30) return;
@@ -518,4 +494,5 @@ try {
 </script>
 EOF
 
-open_page "$page" "size=$size&speed=$speed&color=$color&acid=$acid"
+# Shown by the "web" theme next to this one; the page gets the options.
+exec "$(dirname "$(realpath "$0")")/web" "$page" "size=$size" "speed=$speed" "color=$color" "acid=$acid"

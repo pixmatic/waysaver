@@ -2,7 +2,7 @@
 THEME_NAME="Classics"
 THEME_DESCRIPTION="Classic XScreenSaver hacks redrawn on a web page, one at random or by name."
 THEME_VERSION="1.0"
-THEME_REQUIRES="google-chrome-stable|chromium|firefox"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="classics [--speed N] [--color COLOR] [--background COLOR] [NAME|FILE.js|random]"
 
 # Options:
@@ -22,7 +22,7 @@ THEME_USAGE="classics [--speed N] [--color COLOR] [--background COLOR] [NAME|FIL
 # They are looked up in ~/.config/waysaver/classics, in the "classics"
 # directory next to this theme's one, and in the system-wide ones. To write
 # yours, see README.md there. They run in a page (no libraries, no network),
-# written to the cache directory and opened in a kiosk-mode browser.
+# written to the cache directory and shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
@@ -63,43 +63,6 @@ else
     [[ -n $classic ]] || fail "unknown classic: $want (available: $(printf '%s\n' "${names[@]}" | sort | paste -sd ' '))"
 fi
 echo "classic: $classic" # shown in waysaver's debug log
-
-# Percent-encodes $1 for a URL (byte by byte, so UTF-8 text survives).
-urlencode() {
-    local LC_ALL=C s=$1 i c out=
-    for ((i = 0; i < ${#s}; i++)); do
-        c=${s:i:1}
-        case $c in
-            [a-zA-Z0-9.~_-]) out+=$c ;;
-            *) printf -v c '%%%02X' "'$c"; out+=$c ;;
-        esac
-    done
-    printf '%s' "$out"
-}
-
-# Opens the page file $1 with the URL fragment $2 (the options) in the first
-# browser found, in kiosk mode. Each monitor gets its own browser profile, so
-# the page isn't handed over to a browser that is already open (the process
-# would exit at once).
-open_page() {
-    local url="file://$1#$2" profile
-    profile=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/profiles/${WAYSAVER_OUTPUT:-screen}
-    if browser=$(command -v google-chrome-stable || command -v chromium); then
-        # Extensions forced by a system policy can open a tab over the page.
-        exec "$browser" --kiosk --no-first-run --no-default-browser-check --disable-extensions \
-            --ozone-platform=wayland --user-data-dir="$profile/chrome" "$url"
-    elif command -v firefox >/dev/null; then
-        mkdir -p "$profile/firefox"
-        # A new profile would open the privacy notice in another tab.
-        printf 'user_pref("%s", %s);\n' \
-            datareporting.policy.dataSubmissionPolicyBypassNotification true \
-            datareporting.healthreport.uploadEnabled false \
-            browser.aboutwelcome.enabled false > "$profile/firefox/user.js"
-        exec firefox --kiosk --new-instance --profile "$profile/firefox" "$url"
-    fi
-    echo "$0: Chrome, Chromium or Firefox is required" >&2
-    exit 1
-}
 
 # One page per monitor: each may be showing a different classic. The code goes
 # inside it, since a file:// page can't read other files.
@@ -200,7 +163,7 @@ let frame; // draws what happens in some seconds; returned by start()
 
 function restart() {
     // The size in pixels, unless the classic asks for fewer: `resolution` is
-    // the most it wants on the short side, and the browser stretches the rest.
+    // the most it wants on the short side, and the page stretches the rest.
     let ratio = devicePixelRatio;
     if (start.resolution) ratio = Math.min(ratio, start.resolution / Math.min(innerWidth, innerHeight));
     const width = canvas.width = Math.max(1, Math.round(innerWidth * ratio));
@@ -214,7 +177,7 @@ function restart() {
 
 let last = 0;
 function loop(ms) {
-    // No more than 0.1 s at once: the browser may have been stuck starting.
+    // No more than 0.1 s at once: the engine may have been stuck starting.
     const seconds = Math.min(0.1, last ? (ms - last) / 1000 : 0);
     last = ms;
     frame(seconds * SPEED);
@@ -227,4 +190,5 @@ requestAnimationFrame(loop);
 EOF
 } > "$page"
 
-open_page "$page" "speed=$speed&color=$(urlencode "$color")&background=$(urlencode "$background")"
+# Shown by the "web" theme next to this one; the page gets the options.
+exec "$(dirname "$(realpath "$0")")/web" "$page" "speed=$speed" "color=$color" "background=$background"
