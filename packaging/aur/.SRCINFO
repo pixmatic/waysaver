@@ -8,7 +8,7 @@ pkgbase = waysaver
 	makedepends = cargo
 	makedepends = dbus
 	source = waysaver-1.0.0beta2.tar.gz::https://github.com/pixmatic/waysaver/archive/refs/tags/v1.0.0-beta.2.tar.gz
-	sha256sums = f28280bd70042fd179e3a0e1e8d1447819a40cc43e4e15a9219e24c01523d29c
+	sha256sums = 3b5d7a680dff549658c032354db6e3c60d8bbb5fd525628260f062612608de8d
 
 pkgname = waysaver
 	pkgdesc = Minimal Wayland screensaver: black screen or any program as a theme, respecting inhibitors
