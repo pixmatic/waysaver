@@ -1,5 +1,5 @@
 pkgbase = waysaver
-	pkgver = 1.0.0beta1
+	pkgver = 1.0.0beta2
 	pkgrel = 1
 	url = https://github.com/pixmatic/waysaver
 	arch = x86_64
@@ -7,8 +7,8 @@ pkgbase = waysaver
 	license = GPL-3.0-or-later
 	makedepends = cargo
 	makedepends = dbus
-	source = waysaver-1.0.0beta1.tar.gz::https://github.com/pixmatic/waysaver/archive/refs/tags/v1.0.0-beta.1.tar.gz
-	sha256sums = a1f515d506f10b3d35387d676c165d6231b37f67f42bf4cc2961f5634f0d3154
+	source = waysaver-1.0.0beta2.tar.gz::https://github.com/pixmatic/waysaver/archive/refs/tags/v1.0.0-beta.2.tar.gz
+	sha256sums = f28280bd70042fd179e3a0e1e8d1447819a40cc43e4e15a9219e24c01523d29c
 
 pkgname = waysaver
 	pkgdesc = Minimal Wayland screensaver: black screen or any program as a theme, respecting inhibitors
