@@ -1,0 +1,7 @@
+post_install() {
+  cat <<'EOF'
+The waysaver service shows all the themes, one each minute, unless you chose
+another one. If it is running: systemctl --user restart waysaver
+To choose, or make your own set: /usr/share/waysaver/sets/set.toml
+EOF
+}

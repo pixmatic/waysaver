@@ -4,6 +4,7 @@ THEME_DESCRIPTION="A GLSL shader from a file."
 THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="shader FILE.frag [--speed N] [--scale N|auto]"
+THEME_ALL="no"
 
 # Options:
 #   --speed N    animation speed, e.g. 0.5 (slower) or 2 (faster); default 1

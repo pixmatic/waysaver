@@ -28,7 +28,11 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 };
 
 use super::{Overlay, State, pixel_buffer};
-use crate::{cli::Config, theme::Runner};
+use crate::{
+    cli::Config,
+    logging::{WARNING, log},
+    theme::Runner,
+};
 
 /// This feature's part of `State`.
 pub struct Theme {
@@ -48,6 +52,9 @@ impl Theme {
         shm: &WlShm,
         qh: &QueueHandle<State>,
     ) -> Result<Self, String> {
+        if let Some(warning) = &config.theme.missing {
+            log(WARNING, warning);
+        }
         let runner = (config.theme.argv()).map(|argv| Runner::new(argv, config.theme.max_restarts));
         let transparent = match runner {
             Some(_) => Some(pixel_buffer(shm, qh, 0x0000_0000)?),

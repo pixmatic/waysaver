@@ -1,0 +1,34 @@
+# The themes that `waysaver 300 set` shows. To change it, copy this file to
+# ~/.config/waysaver/sets/ and edit it there. Copied with another name, it is one
+# more set: for ~/.config/waysaver/sets/night.toml, run `waysaver 300 set night`.
+
+# How the next theme is chosen:
+#   "random"      at random, but never the same twice in a row
+#   "sequential"  in the order of the list. The next time the screen is idle, it
+#                 goes on where it was (until waysaver is restarted)
+order = "random"
+
+# Seconds until it changes to another theme, while the screen stays idle. With
+# 0 it doesn't: it shows one, and another the next time the screen is idle.
+change = 60
+
+# Whether to show each theme's title, in the top left corner.
+title = true
+
+# Whether to include all the installed themes, but those that need something from
+# you (`web` or `video`, for example). Without this line, it is true if there is
+# no list of themes below.
+all = true
+
+# The themes, with their options. With `all = true`, only those you want
+# different from the rest, or that `all` doesn't include; with `all = false`, the
+# only ones of the set.
+#
+# With "random", a theme can have a weight: one of weight 3 is three times as
+# likely to be chosen as the others, which have 1.
+#themes = [
+#    "starnest --speed 0.5",
+#    "matrix --color blue",
+#    "video ~/Videos",
+#    { theme = "maze3d --size 20", weight = 3 },
+#]

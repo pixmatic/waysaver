@@ -17,6 +17,7 @@ include = [
     "/examples/themes",
     "/examples/shaders",
     "/examples/classics",
+    "/examples/sets",
     "/scripts/install.sh",
     "/Makefile",
     "/Cargo.lock",

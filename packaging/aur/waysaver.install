@@ -6,9 +6,9 @@ every login, with:
 or, for every user at once (as root):
   systemctl --global enable waysaver
 To change the idle time or the theme: systemctl --user edit waysaver
-It shows a black screen. For more, install waysaver-themes; see
+It shows a black screen, until you install waysaver-themes; see
 /usr/share/doc/waysaver/README.md.
 Sessions without graphical-session.target (XFCE, LXQt, labwc...) need it in
-their autostart instead: /usr/bin/waysaver 300 blank
+their autostart instead: /usr/bin/waysaver --ignore-mouse 120 set
 EOF
 }

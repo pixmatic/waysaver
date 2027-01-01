@@ -4,6 +4,7 @@ THEME_DESCRIPTION="A drawing in JavaScript, from a file."
 THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="canvas FILE.js [--speed N] [--color COLOR] [--background COLOR]"
+THEME_ALL="no"
 
 # Options:
 #   --speed N           e.g. 0.5 (slower) or 2 (faster); default 1

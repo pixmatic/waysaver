@@ -66,6 +66,7 @@ if [ -n "$PREFIX$DESTDIR$admin" ]; then
     themes=$prefix/share/waysaver/themes
     shaders=$prefix/share/waysaver/shaders
     classics=$prefix/share/waysaver/classics
+    sets=$prefix/share/waysaver/sets
     autostart_dir=/etc/xdg/autostart
 else
     scope=user  # just for you
@@ -75,6 +76,7 @@ else
     themes=$config/waysaver/themes
     shaders=$config/waysaver/shaders
     classics=$config/waysaver/classics
+    sets=$config/waysaver/sets
     autostart_dir=$config/autostart
 fi
 unit=$units/waysaver.service
@@ -153,7 +155,7 @@ install_examples() {
 
 # The example themes.
 if "$built" --help | grep -q '<theme'; then
-    blank=" blank"
+    theme=" set"
     for file in examples/themes/*; do
         case $file in
             *.py) install_examples 644 "$themes" "$file" ;;  # a module, not a theme
@@ -163,52 +165,38 @@ if "$built" --help | grep -q '<theme'; then
     # What the shader and classic themes draw, with their credits.
     install_examples 644 "$shaders" examples/shaders/*
     install_examples 644 "$classics" examples/classics/*
+    # Lists of themes, for the "set" theme.
+    install_examples 644 "$sets" examples/sets/*
 else
-    blank=  # built without the theme feature: no <theme> argument
+    theme=  # built without the theme feature: no <theme> argument
 fi
+# What the service and the autostart entry run: after two minutes, all the themes,
+# or a black screen if they aren't installed. A mouse that moves by itself doesn't
+# matter.
+run="$bin/waysaver"
+"$built" --help | grep -q -e --ignore-mouse && run="$run --ignore-mouse"
+run="$run 120$theme"
 
 # The systemd user service.
+# Short, because `systemctl edit` shows it whole: README.md explains its settings.
+# Exit status 2 is a usage error, such as an unknown option: retrying won't help.
 if [ "$SYSTEMD" = yes ]; then
     mkdir -p "$DESTDIR$units"
     cat > "$DESTDIR$unit" <<EOF
 [Unit]
 Description=waysaver screensaver
 Documentation=https://github.com/pixmatic/waysaver
-# Runs within the graphical session: it needs the session's Wayland display.
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-# To change anything here, run: systemctl --user edit waysaver
-# and write, between the two comments it shows, only what you want different:
-#   [Service]
-#   Environment=WAYSAVER_BRIGHTNESS=100
-#   ExecStart=
-#   ExecStart=$bin/waysaver 600 prococean --speed 0.5
-# (the empty ExecStart= is needed: it clears the one below). Then run:
-#   systemctl --user restart waysaver
-#
-# Settings for every theme; each one follows those that make sense for it.
-# An empty value (WAYSAVER_FPS=) is the same as not setting it: no limit.
-#
-# The most lines to draw, on the short side of the screen; the picture is
-# enlarged from there. Fewer are lighter on the GPU. E.g. 720, 1080, 2160.
 Environment=WAYSAVER_RESOLUTION=1080
-# The most frames per second. Fewer use less power. E.g. 30, 60.
 Environment=WAYSAVER_FPS=30
-# Brightness, in percent: 100 is the theme as it is.
 Environment=WAYSAVER_BRIGHTNESS=60
-# Speed of the animations: 0.5 is half, 2 is double.
 Environment=WAYSAVER_SPEED=1
-
-# What to run: waysaver [OPTIONS] SECONDS THEME [THEME'S OPTIONS]
-#   SECONDS  without activity until the screen is covered
-#   THEME    blank is a black screen; the others, if they are installed, are
-#            in $themes
-# For its options, run: $bin/waysaver --help
-ExecStart=$bin/waysaver 300$blank
+# Seconds without activity, and the theme. To change it: [Service], an empty ExecStart=, and yours
+ExecStart=$run
 Restart=on-failure
-# 2 is a usage error (e.g. the theme wasn't found): retrying won't help.
 RestartPreventExitStatus=2
 
 [Install]
@@ -230,7 +218,7 @@ $(if [ "$SYSTEMD" = yes ]; then
         echo "Exec=sh -c 'systemctl --user import-environment WAYLAND_DISPLAY && systemctl --user start waysaver.service'"
     else
         echo "# No systemd: runs it directly, within the session."
-        echo "Exec=$bin/waysaver 300$blank"
+        echo "Exec=$run"
     fi)
 NoDisplay=true
 EOF
@@ -253,9 +241,9 @@ elif [ "$SYSTEMD" = no ]; then
     else
         echo "Installed. No systemd here, so start it from your compositor's autostart:"
     fi
-    echo "  Sway, i3-style:  exec $bin/waysaver 300$blank"
-    echo "  Hyprland:        exec-once = $bin/waysaver 300$blank"
-    echo "  niri:            spawn-at-startup \"$bin/waysaver\" \"300\"${blank:+ \"blank\"}"
+    echo "  Sway, i3-style:  exec $run"
+    echo "  Hyprland:        exec-once = $run"
+    echo "  niri:            spawn-sh-at-startup \"$run\""
     [ -n "$autostart" ] ||
         echo "or install it again with --autostart, for desktops like XFCE or LXQt."
 elif [ -n "$admin" ]; then

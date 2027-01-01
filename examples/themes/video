@@ -4,6 +4,7 @@ THEME_DESCRIPTION="Videos, animated GIFs or images (a slideshow), shuffled and i
 THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi libmpv"
 THEME_USAGE="video [--image-time SECONDS] [FILE-OR-FOLDER...]"
+THEME_ALL="no"
 
 # Options:
 #   --image-time SECONDS   how long each still image stays; default 10

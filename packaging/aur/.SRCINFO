@@ -20,6 +20,7 @@ pkgname = waysaver
 
 pkgname = waysaver-themes
 	pkgdesc = Themes for waysaver: shaders, 3D pipes, mazes, clocks, videos, the Matrix...
+	install = waysaver-themes.install
 	arch = any
 	license = GPL-3.0-or-later
 	license = MIT

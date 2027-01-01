@@ -18,6 +18,9 @@
 //! `$XDG_DATA_DIRS`, see `themes_dirs`), then in `PATH`, so themes can be kept
 //! as small scripts and called by name.
 //!
+//! Each theme also gets a little memory that outlives it (`Memory`), for those
+//! that have to go on where they left off the next time the screen is idle.
+//!
 //! This file holds the feature's CLI part (`Options`) and the process side
 //! (`Runner`); the Wayland side is `wayland/theme.rs`. When the feature is
 //! off, `theme_off.rs` replaces this file with the same API, empty.
@@ -27,7 +30,7 @@ use std::{
     fs::File,
     io::{ErrorKind, Read},
     os::{
-        fd::{AsFd, BorrowedFd, OwnedFd},
+        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -82,6 +85,9 @@ pub struct Options {
     /// `--max-restarts`: how many times a theme that fails (exits with an
     /// error or a signal) is restarted, per monitor and idle period.
     pub max_restarts: u32,
+    /// The theme asked for isn't there, and `blank` takes its place: the
+    /// warning to log about it (not done while parsing, before logging is set).
+    pub missing: Option<String>,
 }
 
 impl Default for Options {
@@ -90,6 +96,7 @@ impl Default for Options {
             argv: Vec::new(),
             backdrop: false,
             max_restarts: DEFAULT_MAX_RESTARTS,
+            missing: None,
         }
     }
 }
@@ -141,15 +148,17 @@ impl Options {
                 if let Some(path) = find_theme(&dirs, &self.argv[0]) {
                     self.argv[0] = path;
                 }
-                // Caught now rather than on the first blank, which may be
-                // hours away (e.g. a typo in the theme's name).
+                // A black screen is better than none: the themes may just not
+                // be installed (they can be packaged apart).
                 if !is_executable(&self.argv[0]) {
                     let looked: Vec<_> = dirs.iter().map(|d| d.display().to_string()).collect();
-                    return Err(format!(
-                        "theme not found or not executable: {} (looked in {} and PATH)",
+                    self.missing = Some(format!(
+                        "theme not found or not executable: {} (looked in {} and PATH); \
+                         using a black screen",
                         self.argv[0],
                         looked.join(", ")
                     ));
+                    self.argv.clear();
                 }
                 Ok(())
             }
@@ -336,6 +345,11 @@ pub struct Exited {
     pub restart: bool,
 }
 
+/// What a theme wants to remember from one run to the next, per output: an
+/// anonymous file in memory, which the child inherits open. Nothing touches the
+/// disk, and it is gone when waysaver ends.
+type Memory = (Option<WlOutput>, OwnedFd);
+
 pub struct Runner {
     argv: Vec<String>,
     /// `--max-restarts`.
@@ -347,6 +361,7 @@ pub struct Runner {
     /// Failures in a row per output during this idle period (only outputs
     /// that had any). Cleared on wake and by a clean exit.
     failures: Vec<(Option<WlOutput>, u32)>,
+    memories: Vec<Memory>,
 }
 
 impl Runner {
@@ -361,7 +376,25 @@ impl Runner {
             live: Vec::new(),
             dying: Vec::new(),
             failures: Vec::new(),
+            memories: Vec::new(),
         }
+    }
+
+    /// The memory of `target`'s theme, empty the first time. `None` if it
+    /// can't be created: the theme just won't remember.
+    fn memory(&mut self, target: &Option<WlOutput>) -> Option<&OwnedFd> {
+        let i = match self.memories.iter().position(|(t, _)| t == target) {
+            Some(i) => i,
+            None => {
+                let flags = rustix::fs::MemfdFlags::CLOEXEC;
+                let fd = rustix::fs::memfd_create("waysaver-theme", flags)
+                    .inspect_err(|e| log(WARNING, &format!("theme memory: {e}")))
+                    .ok()?;
+                self.memories.push((target.clone(), fd));
+                self.memories.len() - 1
+            }
+        };
+        Some(&self.memories[i].1)
     }
 
     /// Counts one more failure for `target`; returns the new count.
@@ -384,7 +417,8 @@ impl Runner {
     }
 
     /// Starts the theme for `target`. `name` (the output's name, if known)
-    /// is exported as `WAYSAVER_OUTPUT`. Failures are logged; returns whether
+    /// is exported as `WAYSAVER_OUTPUT`, and the number of its memory's file
+    /// descriptor as `WAYSAVER_MEMORY_FD`. Failures are logged; returns whether
     /// the child is running.
     pub fn start(&mut self, target: Option<WlOutput>, name: Option<&str>) -> bool {
         let mut cmd = std::process::Command::new(&self.argv[0]);
@@ -402,12 +436,22 @@ impl Runner {
         if let Some(name) = name {
             cmd.env("WAYSAVER_OUTPUT", name);
         }
+        let memory = self.memory(&target).map(|fd| fd.as_raw_fd());
+        if let Some(fd) = memory {
+            cmd.env("WAYSAVER_MEMORY_FD", fd.to_string());
+        }
         // Own process group: SIGTERM to the group reaches grandchildren too.
         cmd.process_group(0);
-        // SAFETY: the closure runs between fork and exec and only makes one
-        // raw syscall (prctl), which is async-signal-safe.
+        // SAFETY: the closure runs between fork and exec and only makes raw
+        // syscalls (fcntl, prctl), which are async-signal-safe. The memory's fd
+        // is open there: it is never closed while waysaver runs, and it is only
+        // kept open in the child.
         unsafe {
-            cmd.pre_exec(|| {
+            cmd.pre_exec(move || {
+                if let Some(fd) = memory {
+                    let fd = BorrowedFd::borrow_raw(fd);
+                    rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::empty())?;
+                }
                 rustix::process::set_parent_process_death_signal(Some(Signal::TERM))
                     .map_err(Into::into)
             });
@@ -616,9 +660,11 @@ mod tests {
         // Everything after the seconds is the theme, options included.
         let sh = ["sh", "-c", "-h", "blank"].map(String::from).to_vec();
         assert_eq!(cmd(&["10", "sh", "-c", "-h", "blank"]), Some(Some(sh)));
-        // A theme that can't be run is a usage error, caught at startup.
-        assert!(run(&["10", "no-such-theme-waysaver"]).is_err());
-        assert!(run(&["10", "/etc/hostname"]).is_err(), "not executable");
+        // A theme that can't be run becomes `blank`, with a warning.
+        for theme in ["no-such-theme-waysaver", "/etc/hostname"] {
+            let options = config(run(&["10", theme, "x"])).map(|c| c.theme).unwrap();
+            assert!(options.argv().is_none() && options.missing.is_some());
+        }
     }
 
     #[test]

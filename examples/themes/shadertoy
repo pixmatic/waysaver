@@ -4,6 +4,7 @@ THEME_DESCRIPTION="A shader from shadertoy.com, fullscreen (needs Internet)."
 THEME_VERSION="1.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="shadertoy [ID]"
+THEME_ALL="no"
 
 # ID: the shader's id, the last part of its address
 # (https://www.shadertoy.com/view/XsXXDn); default XsXXDn. It opens the

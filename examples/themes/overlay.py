@@ -72,21 +72,72 @@ def setting(name, low, high):
     return value
 
 
-def show(widget):
+class Curtain:
+    """Keeps a theme invisible until it has something to show, when it takes over
+    from another one (see the `set` theme): then it fades in, and tells through
+    $WAYSAVER_READY_FD that the other can go."""
+
+    SECONDS = 0.8
+
+    def __init__(self, window):
+        self.fd = os.environ.pop("WAYSAVER_READY_FD", None)
+        self.window, self.start = window, None
+        if self.fd:
+            window.set_opacity(0)
+
+    def open(self):
+        if self.fd and self.start is None:
+            self.start = GLib.get_monotonic_time()
+            self.window.add_tick_callback(self.step)
+        return GLib.SOURCE_REMOVE
+
+    def step(self, _window, _clock):
+        done = (GLib.get_monotonic_time() - self.start) / 1e6 / self.SECONDS
+        self.window.set_opacity(min(1, done))
+        if done < 1:
+            return GLib.SOURCE_CONTINUE
+        os.close(int(self.fd))
+        return GLib.SOURCE_REMOVE
+
+
+def with_title(widget, title):
+    """The widget with a title over its top left corner."""
+    label = Gtk.Label(label=title, halign=Gtk.Align.START, valign=Gtk.Align.START)
+    label.add_css_class("waysaver-title")
+    overlay = Gtk.Overlay(child=widget)
+    overlay.add_overlay(label)
+    return overlay
+
+
+def show(widget, when_ready=None):
     """Covers waysaver's monitor ($WAYSAVER_OUTPUT) with the widget, until the
-    process is stopped. What the widget leaves transparent shows the desktop."""
+    process is stopped. What the widget leaves transparent shows the desktop.
+    `when_ready`, if given, is called with a function to call when the widget has
+    something to show; otherwise, that is soon after the window opens."""
     # GTK gives windows and terminals a color of their own, and so may the
     # user's style.
     css = Gtk.CssProvider()
     brightness = setting("BRIGHTNESS", 1, 100) or 100
     css.load_from_string(
-        "window, window > * { background: none; }"
-        + (f"window > * {{ filter: brightness({brightness / 100}); }}" if brightness < 100 else ""))
+        "window, .waysaver-content { background: none; }"
+        + (f".waysaver-content {{ filter: brightness({brightness / 100}); }}" if brightness < 100 else "")
+        + ".waysaver-title { background: black; color: #a0a0a0; padding: 0.4em 0.8em; margin: 1.5em;"
+          " font-size: 1.1em; }")
+    widget.add_css_class("waysaver-content")
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
+    title = os.environ.get("WAYSAVER_TITLE")
+    if title:
+        widget = with_title(widget, title)
+
     loop = GLib.MainLoop()
     window = Gtk.Window(title="waysaver", child=widget, decorated=False)
+    curtain = Curtain(window)
+    if when_ready:
+        when_ready(curtain.open)
+    else:
+        window.connect("map", lambda _: GLib.timeout_add(300, curtain.open) and None)
     window.connect("close-request", lambda _: loop.quit())
     output = os.environ.get("WAYSAVER_OUTPUT")
     monitors = Gdk.Display.get_default().get_monitors()

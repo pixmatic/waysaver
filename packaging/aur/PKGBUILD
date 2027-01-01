@@ -63,6 +63,7 @@ package_waysaver-themes() {
     'pipes.sh: pipes theme'
     'cbonsai: bonsai theme'
   )
+  install=waysaver-themes.install
 
   mkdir -p "$pkgdir/usr/share"
   mv "$srcdir/themes" "$pkgdir/usr/share/waysaver"

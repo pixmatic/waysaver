@@ -4,6 +4,7 @@ THEME_DESCRIPTION="Any terminal program, all over the screen or over the live de
 THEME_VERSION="1.0"
 THEME_REQUIRES="python3 gi vte4"
 THEME_USAGE="terminal [--background RRGGBB] [--transparent] [--lines N] PROGRAM [ARG...]"
+THEME_ALL="no"
 
 # Options:
 #   --background RRGGBB   background color; default 000000 (black)

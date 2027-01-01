@@ -4,6 +4,7 @@ THEME_DESCRIPTION="A blurred, frozen snapshot of the screen as it was when it we
 THEME_VERSION="2.0"
 THEME_REQUIRES="grim python3 gi webkitgtk-6.0"
 THEME_USAGE="blur [--dim PERCENT] [PERCENT]"
+THEME_ALL="no"
 
 # Options:
 #   PERCENT          how much to blur, 0-100; default 50

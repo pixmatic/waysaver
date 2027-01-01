@@ -95,7 +95,8 @@ The service is a **user** service in both cases: a screensaver must run inside e
 
 Notes:
 
-- By default it runs `waysaver 300 blank`: black after 5 minutes. To change the idle time, the theme or the [settings for every theme](#settings-for-every-theme), run `systemctl --user edit waysaver` and write only what you want different (the empty `ExecStart=` is needed, to clear the original):
+- By default it runs `waysaver --ignore-mouse 120 set`: after 2 minutes, [all the themes](#sets-of-themes), one each minute, until a click, the wheel or a key. Without the themes, a black screen.
+- To change the idle time, the theme or the [settings for every theme](#settings-for-every-theme), run `systemctl --user edit waysaver` and write only what you want different (the empty `ExecStart=` is needed, to clear the original):
 
   ```ini
   [Service]
@@ -114,9 +115,9 @@ Notes:
 On distributions with another init (Gentoo and Alpine with OpenRC, Void with runit, Devuan with sysvinit, Artix...), the script installs the binary and the themes, but no service: those inits run system services, outside the user's graphical session, where a screensaver can't work. Start waysaver from your compositor's autostart instead (with `~/.local/bin` if you installed without `sudo`):
 
 ```sh
-exec /usr/local/bin/waysaver 300 blank                   # Sway (and i3-style configs)
-exec-once = /usr/local/bin/waysaver 300 blank            # Hyprland
-spawn-at-startup "/usr/local/bin/waysaver" "300" "blank" # niri
+exec /usr/local/bin/waysaver --ignore-mouse 120 set                  # Sway (and i3-style configs)
+exec-once = /usr/local/bin/waysaver --ignore-mouse 120 set           # Hyprland
+spawn-sh-at-startup "/usr/local/bin/waysaver --ignore-mouse 120 set" # niri
 ```
 
 On desktops that read XDG autostart entries (XFCE, LXQt...), install with `--autostart`: without systemd, the entry runs waysaver directly. Everything else works the same; the logind inhibitor source works with elogind too.
@@ -178,7 +179,7 @@ This repository ships ready-made themes in [`examples/themes/`](examples/themes)
 ```sh
 mkdir -p ~/.config/waysaver/themes
 cp examples/themes/* ~/.config/waysaver/themes/
-cp -r examples/shaders examples/classics ~/.config/waysaver/    # what some of them draw
+cp -r examples/shaders examples/classics examples/sets ~/.config/waysaver/    # what some of them use
 
 waysaver 300 matrix
 ```
@@ -205,6 +206,7 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `shader` | A GLSL shader of yours | `.frag` file, `--speed`, `--scale` | WebKitGTK¹ |
 | `canvas` | A drawing of yours in JavaScript ([how](examples/classics/README.md#writing-one)) | `.js` file, `--speed`, `--color`, `--background` | WebKitGTK¹ |
 | `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | libmpv¹ |
+| `set` | Several themes from a list, changing now and then ([see below](#sets-of-themes)) | name of the set or `.toml` file (default: `set`) | python |
 | `terminal` | Any terminal program, e.g. `terminal --lines 30 cmatrix -b` | `--background`, `--transparent`, `--lines`, program | VTE¹ |
 | `web` | Any web page, e.g. your own HTML5 screensaver | URL or file, options for the page | WebKitGTK¹ |
 | `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, WebKitGTK¹ |
@@ -301,12 +303,41 @@ These environment variables apply to any theme, so they stay when you change it.
 | `WAYSAVER_FPS` | The most frames per second | `30` | Web themes |
 | `WAYSAVER_BRIGHTNESS` | 1-100, in percent | `60` | All |
 | `WAYSAVER_SPEED` | `0.5` is half, `2` is double | `1` | Those with a `--speed` option |
+| `WAYSAVER_TITLE` | A text for the top left corner | | All |
 
 Unset or empty, there is no limit: the full resolution, 60 frames per second and the theme's own brightness and speed.
 
 ```sh
 WAYSAVER_FPS=30 WAYSAVER_BRIGHTNESS=50 waysaver 300 prococean
 ```
+
+### Sets of themes
+
+A set is a file that lists themes, with their options. The `set` theme shows them, at random or in order:
+
+```sh
+waysaver 300 set
+```
+
+The one that comes with waysaver has every installed theme that needs no more explanations, at random, changing each minute, with its title in a corner. To change it, copy [`set.toml`](examples/sets/set.toml) to `~/.config/waysaver/sets/` and edit it there. With another name, it is one more set:
+
+```toml
+# ~/.config/waysaver/sets/night.toml, for `waysaver 300 set night`
+order = "random"      # or "sequential"
+change = 600          # seconds until the next theme; 0: another one each time the screen is idle
+title = false         # show each theme's title
+all = false           # true: also all the other themes, as they are
+themes = [
+    "starnest --speed 0.5",
+    "clock --color red",
+    { theme = "prococean", weight = 3 },    # more likely than the others
+]
+```
+
+- With `all = true`, `themes` is for what you want different: the options or the weight of some, or others that `all` doesn't include, such as `video ~/Videos`. Without `all`, it is true if there is no list.
+- The same theme never comes twice in a row. In order, it goes on where it was the next time the screen is idle; waysaver remembers it in memory, until it is restarted.
+- A theme that isn't installed, or that fails, is left out, with a warning in the log. `blank` is one more theme, for a while of black screen; it is also what is shown if there is nothing else.
+- With several monitors, each one goes its own way.
 
 ### Writing a theme
 
@@ -331,6 +362,7 @@ exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$backgrou
 
 - **Metadata** goes at the top, one `THEME_*="value"` per line, with **literal values** (no `$HOME`, no `$(...)`), so it can be read without running the theme: `grep -H '^THEME_DESCRIPTION' ~/.config/waysaver/themes/*`.
 - `THEME_REQUIRES` lists the programs the theme needs; checking them makes a missing one show up clearly in the logs. Python modules and libraries are checked by the theme itself (see `web` and `terminal`).
+- `THEME_ALL="no"` (optional) leaves it out of the sets that show every theme, e.g. because it needs a file.
 - `THEME_USAGE` shows its options, which it parses itself from its arguments. Check them **before** starting anything slow, and exit with an error message: it reaches waysaver's log.
 - **`exec`** the final program, so it is the process waysaver stops on wake (waysaver stops the whole process group anyway).
 - It must show itself **fullscreen** and keep running; one that exits within 2 seconds is considered broken (that monitor goes black). See [how themes work](#how-themes-work).
@@ -372,7 +404,7 @@ waysaver --ignore-mouse 600 blank
 - The theme must make itself **fullscreen** (or maximized and transparent). It runs directly, without a shell; wrap it in `sh -c '...'` for variables, pipes or several commands.
 - With `multimonitor` one instance runs per monitor, with its name in `$WAYSAVER_OUTPUT` (e.g. `HDMI-A-1`).
 - On wake, the theme and anything it started get `SIGTERM`. It never outlives waysaver.
-- The theme is checked when waysaver starts: if it can't be found or isn't executable, waysaver exits with an error right away, instead of failing at the first blank.
+- The theme is looked up when waysaver starts: if it can't be found or isn't executable, there is a warning in the log and a black screen takes its place. Restart waysaver after installing it.
 - If the theme exits on its own:
   - within 2 seconds, it is considered broken: it isn't restarted and that monitor goes black;
   - cleanly (exit code 0), it is restarted, as often as needed;

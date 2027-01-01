@@ -4,6 +4,7 @@ THEME_DESCRIPTION="A web page (WebGL, HTML5...), fullscreen."
 THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="web [URL|FILE [NAME=VALUE...]]"
+THEME_ALL="no"
 
 #   URL or FILE   the page to show; default: a WebGL aquarium (needs Internet)
 #   NAME=VALUE    options for a page of yours, which finds them in its address:
@@ -21,7 +22,7 @@ import sys
 import urllib.parse
 
 sys.dont_write_bytecode = True  # no __pycache__ among the themes
-from overlay import NAME, color, fail, gi, setting, show
+from overlay import NAME, GLib, color, fail, gi, setting, show
 
 try:
     gi.require_version("WebKit", "6.0")
@@ -107,8 +108,16 @@ def main():
     view.connect("load-failed", lambda _view, _event, uri, error: fail(f"{uri}: {error.message}"))
     view.connect("web-process-terminated", lambda _view, _reason: fail("the web engine crashed"))
 
+    def when_ready(tell):
+        """A moment after the page is loaded, for its first frames."""
+        def changed(_view, event):
+            if event == WebKit.LoadEvent.FINISHED:
+                GLib.timeout_add(300, tell)
+        view.connect("load-changed", changed)
+        GLib.timeout_add_seconds(5, tell)  # however slow it is
+
     view.load_uri(url)
-    show(view)
+    show(view, when_ready)
 
 
 main()
