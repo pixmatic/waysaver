@@ -1,0 +1,3 @@
+# Not in the source archives that GitHub makes for each version: packages do not
+# need the animation of the README.
+/docs export-ignore
