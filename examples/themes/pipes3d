@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env bash
 THEME_NAME="3D pipes"
 THEME_DESCRIPTION="Pipes growing in 3D until they fill the screen, with valves and gauges, then starting over."
-THEME_VERSION="2.0"
-THEME_REQUIRES="python3 pygame"
+THEME_VERSION="3.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="pipes3d [--speed N] [--pipes N] [--size N] [--background RRGGBB]"
 
 # Options:
@@ -14,419 +14,471 @@ THEME_USAGE="pipes3d [--speed N] [--pipes N] [--size N] [--background RRGGBB]"
 #
 # Example: waysaver 300 pipes3d --speed 30 --pipes 20 --background 0a1020
 #
-# Plain pygame drawing, no OpenGL: every piece is a few shaded lines or
-# circles, drawn back to front. Each scene has its own joints: curves, balls or
-# bolted flanges.
+# The page is plain HTML and JavaScript (no libraries, no network, no WebGL),
+# written to the cache directory and shown by the "web" theme. Every piece is a
+# few shaded shapes, drawn back to front. Each scene has its own joints: curves,
+# balls or bolted flanges.
 
-import argparse
-import functools
-import math
-import os
-import random
-import sys
+fail() { echo "$0: $*" >&2; exit 2; }
 
-# SDL disables the screensaver by default, through Wayland's idle inhibitor
-# too; waysaver can't tell that request apart from others, and it would wake
-# the screen right away.
-os.environ["SDL_VIDEO_ALLOW_SCREENSAVER"] = "1"
-os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
-try:
-    import pygame
-except ImportError:
-    sys.exit(f"{sys.argv[0]}: pygame is not installed (e.g. the python-pygame package)")
+speed=15 pipes=16 size=12 background=000000
+while (($#)); do
+    case $1 in
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
+        --pipes) pipes=${2:-}; shift 2 || fail "--pipes needs a value" ;;
+        --size) size=${2:-}; shift 2 || fail "--size needs a value" ;;
+        --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
+        *) fail "unknown option: $1" ;;
+    esac
+done
+# Whether $1 is a whole number from $2 to $3.
+within() { [[ $1 =~ ^[1-9][0-9]{0,2}$ ]] && (($1 >= $2 && $1 <= $3)); }
+within "$speed" 1 120 || fail "--speed must be 1-120"
+within "$pipes" 1 100 || fail "--pipes must be 1-100"
+within "$size" 4 30 || fail "--size must be 4-30"
+[[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 0a1020"
 
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/pipes3d.html
+mkdir -p "${page%/*}"
+cat > "$page" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>pipes3d</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% }</style>
+<canvas></canvas>
+<script>
+// Options come in the URL fragment: #speed=...&pipes=...&size=...&background=...
+const opt = new URLSearchParams(location.hash.slice(1));
+const SPEED = +opt.get("speed"), PIPES = +opt.get("pipes"), SIZE = +opt.get("size");
+const BACKGROUND = [0, 2, 4].map(i => parseInt(opt.get("background").slice(i, i + 2), 16));
 
-def rgb(text):
-    """A color given as RRGGBB."""
-    try:
-        if len(text) != 6:
-            raise ValueError
-        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
-    except ValueError:
-        raise argparse.ArgumentTypeError("must be RRGGBB, e.g. 0a1020") from None
+const COLORS = [[220, 50, 47], [38, 139, 210], [133, 199, 41], [240, 190, 40],
+    [211, 54, 130], [42, 190, 180], [230, 120, 30], [200, 200, 210]];
+const METAL = [120, 125, 135], FACE = [235, 235, 225], INK = [40, 40, 50], NEEDLE = [210, 40, 40];
+const DIRECTIONS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const UP = DIRECTIONS[2];
+const RADIUS = 0.21;    // of the pipes, in cells
+const GROWING = 3;      // pipes at the same time
+const HOLD = 4;         // seconds a finished scene stays
+const FADE = 1;         // seconds it takes to go
+const FOG_LEVELS = 12;
+const LINES = 2160;     // the most the canvas has; the page stretches the rest
+// How a round thing is shaded: thinner and lighter layers, shifted to the
+// light. Each one: width, shift, brightness.
+const LAYERS = [[1, 0, 0.4], [0.82, 0.08, 0.7], [0.52, 0.18, 1], [0.17, 0.32, 1.5]];
 
+const canvas = document.querySelector("canvas");
+const ctx = canvas.getContext("2d", { alpha: false });
 
-def options():
-    def bounded(low, high):
-        def parse(text):
-            value = int(text)
-            if not low <= value <= high:
-                raise argparse.ArgumentTypeError(f"must be {low}-{high}")
-            return value
-        return parse
+const { sin, cos, min, max, floor, hypot, PI } = Math;
+const random = (low, high) => low + Math.random() * (high - low);
+const pick = list => list[floor(Math.random() * list.length)];
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+// The point `a` moved by the vector `b`, times `scale`.
+const add = (a, b, scale = 1) => [a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale];
 
-    parser = argparse.ArgumentParser(prog="pipes3d")
-    parser.add_argument("--speed", type=bounded(1, 120), default=15)
-    parser.add_argument("--pipes", type=bounded(1, 100), default=16)
-    parser.add_argument("--size", type=bounded(4, 30), default=12)
-    parser.add_argument("--background", type=rgb, default=(0, 0, 0))
-    return parser.parse_args()
+// The colors of LAYERS for a color, mixed with the background by `fog`.
+const known = new Map();
+function shades(color, fog) {
+    const key = color.join() + "/" + fog;
+    if (!known.has(key)) {
+        const mix = fog / FOG_LEVELS * 0.75;
+        known.set(key, LAYERS.map(([, , light]) => "rgb(" + color.map((c, i) => {
+            const lit = light <= 1 ? c * light : c + (255 - c) * (light - 1);
+            return Math.round(lit + (BACKGROUND[i] - lit) * mix);
+        }) + ")"));
+    }
+    return known.get(key);
+}
 
+function disc(x, y, radius, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, max(0.5, radius), 0, 2 * PI);
+    ctx.fill();
+}
 
-COLORS = [(220, 50, 47), (38, 139, 210), (133, 199, 41), (240, 190, 40),
-          (211, 54, 130), (42, 190, 180), (230, 120, 30), (200, 200, 210)]
-METAL = (120, 125, 135)
-DIRECTIONS = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
-RADIUS = 0.21     # of the pipes, in cells
-GROWING = 3       # pipes at the same time
-FRAME_RATE = 60
-HOLD = 4          # seconds a finished scene stays
-FADE = 1          # seconds it takes to go
-FOG_LEVELS = 12
-# How a round thing is shaded: thinner and lighter layers, shifted to the light.
-LAYERS = ((1.0, 0, 0.4), (0.82, 0.08, 0.7), (0.52, 0.18, 1.0), (0.17, 0.32, 1.5))
+function line(points, width, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = max(1, width);
+    ctx.beginPath();
+    for (const [x, y] of points) ctx.lineTo(x, y);
+    ctx.stroke();
+}
 
+// Projects points of the grid to the screen, from a camera that sways.
+class View {
+    constructor(grid) {
+        this.middle = grid.map(cells => (cells - 1) / 2);
+        this.distance = grid[1] * 1.6;
+        this.focal = canvas.height * 1.1 / grid[1] * this.distance;
+        this.deep = max(grid[1], grid[2]) * 0.75; // half of it, more or less
+        this.start = random(0, 100);
+        this.move(0);
+    }
 
-def add(a, b, scale=1):
-    """The point `a` moved by the vector `b`, times `scale`."""
-    return (a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale)
+    // Places the camera where it is after `time` seconds.
+    move(time) {
+        time += this.start;
+        const yaw = 0.4 * sin(time * 0.13), pitch = 0.12 + 0.16 * sin(time * 0.09);
+        this.turn = [cos(yaw), sin(yaw), cos(pitch), sin(pitch)];
+    }
 
+    // Screen position, pixels per cell and depth of a point.
+    project(p) {
+        const [cy, sy, cp, sp] = this.turn;
+        const x = p[0] - this.middle[0], y = p[1] - this.middle[1], z = p[2] - this.middle[2];
+        const z1 = x * sy + z * cy, z2 = y * sp + z1 * cp;
+        const f = this.focal / max(0.5, this.distance + z2);
+        return [canvas.width / 2 + (x * cy - z * sy) * f, canvas.height / 2 - (y * cp - z1 * sp) * f, f, z2];
+    }
 
-@functools.lru_cache(maxsize=4096)
-def shades(color, fog, background):
-    """The colors of LAYERS for a color, mixed with the background by `fog`."""
-    mix = fog / FOG_LEVELS * 0.75
-    result = []
-    for _, _, factor in LAYERS:
-        lit = [c * factor if factor <= 1 else c + (255 - c) * (factor - 1) for c in color]
-        result.append(tuple(int(c + (b - c) * mix) for c, b in zip(lit, background)))
-    return result
+    // How far a depth is, from 0 to FOG_LEVELS.
+    fog(z) {
+        return min(FOG_LEVELS, max(0, floor((z / this.deep + 1) / 2 * FOG_LEVELS)));
+    }
+}
 
+// --- What can be drawn ----------------------------------------------------------
+// Each piece has a depth(view), to sort them, and a draw(view).
 
-class View:
-    """Projects points of the grid to the screen, from a camera that sways."""
+// A piece of pipe through some points, or anything of that shape.
+class Tube {
+    constructor(points, radius, color) {
+        Object.assign(this, { points, radius, color });
+    }
 
-    def __init__(self, width, height, grid):
-        self.width, self.height = width, height
-        self.middle = [(cells - 1) / 2 for cells in grid]
-        self.distance = grid[1] * 1.6
-        self.focal = height * 1.1 / grid[1] * self.distance
-        self.depth = max(grid[1:]) * 0.75  # half of it, more or less
-        self.start = random.uniform(0, 100)
-        self.move(0)
+    depth(view) {
+        this.places = this.points.map(p => view.project(p));
+        return this.z = this.places.reduce((sum, p) => sum + p[3], 0) / this.places.length;
+    }
 
-    def move(self, time):
-        """Places the camera where it is after `time` seconds."""
-        time += self.start
-        yaw, pitch = 0.4 * math.sin(time * 0.13), 0.12 + 0.16 * math.sin(time * 0.09)
-        self.turn = (math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch))
+    draw(view) {
+        const places = this.places;
+        const r = this.radius * max(...places.map(p => p[2]));
+        if (places.every(p => p[0] < -r) || places.every(p => p[0] > canvas.width + r)
+            || places.every(p => p[1] < -r) || places.every(p => p[1] > canvas.height + r)) return;
+        // For each stretch, its ends and the vectors from them to the edge that
+        // faces the light (up and left), so that the highlight sits off center.
+        // Each end has its own width: closer is wider.
+        const stretches = [];
+        for (let i = 1; i < places.length; i++) {
+            const [ax, ay, fa] = places[i - 1], [bx, by, fb] = places[i];
+            const length = hypot(bx - ax, by - ay) || 1;
+            let nx = -(by - ay) / length * this.radius, ny = (bx - ax) / length * this.radius;
+            if (nx + ny > 0) { nx = -nx; ny = -ny; }
+            stretches.push([ax, ay, nx * fa, ny * fa, bx, by, nx * fb, ny * fb]);
+        }
+        // Layer by layer, not stretch by stretch: the joints don't show.
+        const colors = shades(this.color, view.fog(this.z));
+        LAYERS.forEach(([width, shift], layer) => {
+            const near = shift + width, far = shift - width;
+            ctx.fillStyle = colors[layer];
+            ctx.beginPath();
+            stretches.forEach(([ax, ay, oax, oay, bx, by, obx, oby], i) => {
+                // Always in the same order around, so that overlaps add up.
+                const corners = [[ax + oax * near, ay + oay * near], [bx + obx * near, by + oby * near],
+                    [bx + obx * far, by + oby * far], [ax + oax * far, ay + oay * far]];
+                if ((bx - ax) * oay - (by - ay) * oax < 0) corners.reverse();
+                corners.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+                ctx.closePath();
+                if (i) { // fills the wedge between this one and the last
+                    const x = ax + oax * shift, y = ay + oay * shift, radius = this.radius * places[i][2] * width;
+                    ctx.moveTo(x + radius, y);
+                    ctx.arc(x, y, radius, 0, 2 * PI, true);
+                }
+            });
+            ctx.fill();
+        });
+    }
+}
 
-    def project(self, p):
-        """Screen position, pixels per cell and depth of a point."""
-        x, y, z = p[0] - self.middle[0], p[1] - self.middle[1], p[2] - self.middle[2]
-        cy, sy, cp, sp = self.turn
-        x, z = x * cy - z * sy, x * sy + z * cy
-        y, z = y * cp - z * sp, y * sp + z * cp
-        f = self.focal / max(0.5, self.distance + z)
-        return self.width / 2 + x * f, self.height / 2 - y * f, f, z
+// A sphere, drawn in front of the pipes that end in it.
+class Ball {
+    constructor(at, radius, color, closer = 0.05) {
+        Object.assign(this, { at, radius, color, closer });
+    }
 
-    def fog(self, z):
-        """How far a depth is, from 0 to FOG_LEVELS."""
-        return min(FOG_LEVELS, max(0, int((z / self.depth + 1) / 2 * FOG_LEVELS)))
+    depth(view) {
+        this.place = view.project(this.at);
+        return this.place[3] - this.closer;
+    }
 
+    draw(view) {
+        const [x, y, f, z] = this.place, r = this.radius * f, colors = shades(this.color, view.fog(z));
+        LAYERS.forEach(([size, shift], i) => disc(x - r * shift, y - r * shift, r * size, colors[i]));
+    }
+}
 
-# --- What can be drawn ----------------------------------------------------------
-# Each piece has a depth(view), to sort them, and a draw(screen, view, background).
+// The wheel of a valve: a rim and its spokes, across the axis `up`.
+class Wheel {
+    constructor(at, up, radius, color) {
+        const side = up[2] === 0 ? [0, 0, 1] : [1, 0, 0];
+        const other = [0, 1, 2].map(i =>
+            up[(i + 1) % 3] * side[(i + 2) % 3] - up[(i + 2) % 3] * side[(i + 1) % 3]);
+        this.at = at;
+        this.color = color;
+        this.rim = Array.from({ length: 16 }, (_, i) =>
+            add(add(at, side, radius * cos(i * PI / 8)), other, radius * sin(i * PI / 8)));
+    }
 
-class Tube:
-    """A piece of pipe through some points, or anything of that shape."""
+    depth(view) {
+        this.place = view.project(this.at);
+        return this.place[3] - 0.3;
+    }
 
-    def __init__(self, points, radius, color):
-        self.points, self.radius, self.color = points, radius, color
+    draw(view) {
+        const [dark, , middle] = shades(this.color, view.fog(this.place[3]));
+        const rim = this.rim.map(p => view.project(p)), thick = this.place[2] * 0.09;
+        for (const [color, width] of [[dark, thick], [middle, thick * 0.5]]) {
+            for (let i = 0; i < 8; i += 2) line([rim[i], rim[i + 8]], width, color);
+            line([...rim, rim[0], rim[1]], width, color);
+        }
+    }
+}
 
-    def depth(self, view):
-        self.places = [view.project(p) for p in self.points]
-        self.z = sum(p[3] for p in self.places) / len(self.places)
-        return self.z
+// The face of a gauge, always turned to us, with its needle trembling.
+class Dial {
+    constructor(at, radius, color) {
+        Object.assign(this, { at, radius, color, angle: random(-0.75, 0.75) * PI });
+    }
 
-    def draw(self, screen, view, background):
-        places, r = self.places, self.radius * max(p[2] for p in self.places)
-        if (max(p[0] for p in places) < -r or min(p[0] for p in places) > view.width + r
-                or max(p[1] for p in places) < -r or min(p[1] for p in places) > view.height + r):
-            return
-        # For each stretch, its ends and the vectors from them to the edge that
-        # faces the light (up and left), so that the highlight sits off center.
-        # Each end has its own width: closer is wider.
-        stretches = []
-        for (ax, ay, fa, _), (bx, by, fb, _) in zip(places, places[1:]):
-            dx, dy = bx - ax, by - ay
-            length = math.hypot(dx, dy) or 1
-            nx, ny = -dy / length * self.radius, dx / length * self.radius
-            if nx + ny > 0:
-                nx, ny = -nx, -ny
-            stretches.append((ax, ay, nx * fa, ny * fa, bx, by, nx * fb, ny * fb))
-        # Layer by layer, not stretch by stretch: the joints don't show.
-        for (width, offset, _), color in zip(LAYERS, shades(self.color, view.fog(self.z), background)):
-            near, far = offset + width, offset - width
-            for i, (ax, ay, oax, oay, bx, by, obx, oby) in enumerate(stretches):
-                corners = ((ax + oax * near, ay + oay * near), (bx + obx * near, by + oby * near),
-                           (bx + obx * far, by + oby * far), (ax + oax * far, ay + oay * far))
-                pygame.draw.polygon(screen, color, corners)
-                if width == 1:  # smooth edges
-                    pygame.draw.aaline(screen, color, corners[0], corners[1])
-                    pygame.draw.aaline(screen, color, corners[2], corners[3])
-                if i:  # fills the wedge between this one and the last
-                    pygame.draw.circle(screen, color, (ax + oax * offset, ay + oay * offset),
-                                       self.radius * places[i][2] * width)
+    depth(view) {
+        this.place = view.project(this.at);
+        return this.place[3] - 0.3;
+    }
 
+    draw(view) {
+        const [x, y, f, z] = this.place, r = this.radius * f, fog = view.fog(z);
+        const at = (angle, far) => [x + r * far * sin(angle), y - r * far * cos(angle)];
+        disc(x, y, r, shades(this.color, fog)[0]);
+        disc(x, y, r * 0.94, shades(this.color, fog)[2]);
+        disc(x, y, r * 0.76, shades(FACE, fog)[2]);
+        const ink = shades(INK, fog)[2];
+        for (let i = -3; i < 4; i++) line([at(i * PI / 4, 0.58), at(i * PI / 4, 0.7)], r * 0.05, ink);
+        const angle = this.angle + 0.06 * sin(performance.now() / 90 + this.angle * 9);
+        line([[x, y], at(angle, 0.6)], r * 0.08, shades(NEEDLE, fog)[2]);
+        disc(x, y, r * 0.1, ink);
+    }
+}
 
-class Ball:
-    """A sphere."""
+// --- The pipes ------------------------------------------------------------------
 
-    def __init__(self, at, radius, color, closer=0.05):
-        self.at, self.radius, self.color, self.closer = at, radius, color, closer
+// A pipe that grows cell by cell. In each one it goes from the side where it
+// came in to the middle of another side.
+class Pipe {
+    constructor(scene, at, color) {
+        Object.assign(this, { scene, at, color });
+        this.left = floor(random(scene.grid[1] * 2, scene.grid[1] * 5 + 1));
+        this.straight = 0; // cells since the last turn
+        this.way = null;   // the direction it goes in
+        this.done = 0;     // how much of this cell is drawn, 0 to 1
+        this.run = null;   // the last piece and its cells, while it goes straight
+        scene.use(at);
+        scene.pieces.push(new Ball(at, RADIUS * 1.6, color));
+        this.enter();
+    }
 
-    def depth(self, view):
-        self.place = view.project(self.at)
-        return self.place[3] - self.closer  # in front of the pipes that end in it
+    // Chooses how to go on from this cell, or to stop in it.
+    enter() {
+        const { scene, at, way: came } = this;
+        const free = DIRECTIONS.filter(d => scene.free(add(at, d)));
+        this.last = !free.length || --this.left <= 0;
+        let turn = false;
+        if (!this.last) {
+            // The longer it goes straight, the more likely it turns.
+            if (!free.includes(came) || Math.random() < min(0.35, 0.05 * this.straight)) {
+                const others = free.filter(d => d !== came);
+                this.way = pick(others.length ? others : free);
+            }
+            turn = came !== null && this.way !== came;
+        }
+        this.straight = turn ? 0 : this.straight + 1;
 
-    def draw(self, screen, view, background):
-        x, y, f, z = self.place
-        r = self.radius * f
-        for (size, offset, _), color in zip(LAYERS, shades(self.color, view.fog(z), background)):
-            pygame.draw.circle(screen, color, (x - r * offset, y - r * offset), max(1, r * size))
+        const start = came ? add(at, came, -0.5) : at;
+        this.extras = []; // what appears when the cell is complete
+        if (this.last) {
+            this.path = [start, at];
+            this.extras.push(new Ball(at, RADIUS * 1.6, this.color));
+            return;
+        }
+        const end = add(at, this.way, 0.5);
+        scene.use(add(at, this.way));
+        this.path = [start, end];
+        if (turn) this.bend(start, end);
+        else if (came && Math.random() < 0.05) this.fitting(came);
+    }
 
+    // The joint where the pipe turns, in the scene's style.
+    bend(start, end) {
+        const style = this.scene.joints, at = this.at;
+        if (style === "balls") {
+            this.path = [start, at, end];
+            this.extras.push(new Ball(at, RADIUS * 1.35, this.color));
+            return;
+        }
+        const came = add(at, start, -1), leaves = add(end, at, -1); // half a cell each
+        this.path = Array.from({ length: 6 }, (_, i) =>
+            add(add(start, came, sin(i * PI / 10)), leaves, 1 - cos(i * PI / 10)));
+        if (style === "flanges") {
+            for (const side of [start, end]) {
+                const inwards = add(at, side, -1);
+                this.extras.push(new Tube([add(side, inwards, -0.12), add(side, inwards, 0.12)], RADIUS * 1.35, METAL));
+            }
+        }
+    }
 
-class Wheel:
-    """The wheel of a valve: a rim and its spokes, across the axis `up`."""
+    // A valve, a gauge or, rarely, a teapot on a straight piece.
+    fitting(way) {
+        const { scene, at, extras } = this;
+        const ups = DIRECTIONS.filter(d => !same(d, way) && !same(d, way.map(c => -c)) && scene.free(add(at, d)));
+        if (!ups.length) return;
+        const collar = [new Tube([add(at, way, -0.3), add(at, way, -0.18)], RADIUS * 1.35, METAL),
+            new Tube([add(at, way, 0.18), add(at, way, 0.3)], RADIUS * 1.35, METAL)];
+        const kind = Math.random();
+        const up = ups.includes(UP) ? UP : pick(ups);
+        let takesRoom = true;
+        if (kind < 0.04) {
+            this.teapot(add(at, up, 0.45), way);
+        } else if (kind < 0.45 && up === UP) {
+            extras.push(...collar, new Tube([at, add(at, up, 0.6)], RADIUS * 0.45, METAL),
+                new Dial(add(at, up, 0.85), 0.36, this.color));
+        } else {
+            const other = pick(COLORS.slice(0, 4).filter(c => c !== this.color));
+            extras.push(...collar, new Ball(at, RADIUS * 1.4, this.color),
+                new Tube([at, add(at, up, 0.62)], RADIUS * 0.4, METAL), new Wheel(add(at, up, 0.62), up, 0.36, other));
+            takesRoom = Math.random() < 0.5;
+        }
+        if (takesRoom) scene.use(add(at, up));
+    }
 
-    def __init__(self, at, up, radius, color):
-        side = (0, 0, 1) if up[2] == 0 else (1, 0, 0)
-        other = tuple(up[i - 2] * side[i - 1] - up[i - 1] * side[i - 2] for i in range(3))
-        self.at, self.color = at, color
-        self.rim = [add(add(at, side, radius * math.cos(i * math.pi / 8)), other, radius * math.sin(i * math.pi / 8))
-                    for i in range(16)]
+    // An old joke of 3D graphics, standing on the pipe.
+    teapot(at, way) {
+        const color = pick(COLORS), side = way[1] === 0 ? way : [1, 0, 0];
+        const handle = Array.from({ length: 6 }, (_, i) =>
+            add(add(at, side, -0.26 - 0.22 * sin(i * PI / 5)), UP, 0.17 * cos(i * PI / 5)));
+        this.extras.push(new Tube(handle, 0.04, color),
+            new Tube([add(at, side, 0.2), add(add(at, side, 0.52), UP, 0.22)], 0.06, color),
+            new Ball(at, 0.32, color, 0.1), new Ball(add(at, UP, 0.34), 0.07, color, 0.12));
+    }
 
-    def depth(self, view):
-        self.place = view.project(self.at)
-        return self.place[3] - 0.3
+    // Advances some cells. Returns false when the pipe ends.
+    grow(amount) {
+        this.done += amount;
+        while (this.done >= 1) {
+            if (this.run && this.straight > 1 && this.run.cells < 3) {
+                this.run.piece.points[1] = this.path[1]; // just longer
+                this.run.cells++;
+            } else {
+                const piece = new Tube(this.path, RADIUS, this.color);
+                this.scene.pieces.push(piece);
+                this.run = this.path.length === 2 ? { piece, cells: 1 } : null;
+            }
+            this.scene.pieces.push(...this.extras);
+            if (this.last) return false;
+            this.done--;
+            this.at = add(this.at, this.way);
+            this.enter();
+        }
+        return true;
+    }
 
-    def draw(self, screen, view, background):
-        dark, _, middle, _ = shades(self.color, view.fog(self.place[3]), background)
-        rim, thick = [view.project(p)[:2] for p in self.rim], self.place[2] * 0.09
-        for color, width in ((dark, thick), (middle, thick * 0.5)):
-            for i in range(0, 8, 2):
-                pygame.draw.line(screen, color, rim[i], rim[i + 8], max(1, round(width)))
-            for a, b in zip(rim, rim[1:] + rim[:1]):
-                pygame.draw.line(screen, color, a, b, max(1, round(width)))
-                pygame.draw.circle(screen, color, a, max(1, width / 2))
+    // The piece of the cell being drawn, up to where it goes.
+    tip() {
+        const full = this.done * (this.path.length - 1), whole = floor(full);
+        const a = this.path[whole], b = this.path[whole + 1];
+        return new Tube([...this.path.slice(0, whole + 1), add(a, add(b, a, -1), full - whole)], RADIUS, this.color);
+    }
+}
 
+// The pipes grown so far, as pieces, and the ones still growing.
+class Scene {
+    constructor(grid) {
+        this.grid = grid;
+        this.waiting = PIPES;
+        this.joints = pick(["curves", "curves", "flanges", "balls"]);
+        this.first = floor(random(0, COLORS.length));
+        this.used = new Set();
+        this.pieces = [];
+        this.growing = [];
+    }
 
-class Dial:
-    """The face of a gauge, always turned to us, with its needle trembling."""
+    use(p) { this.used.add(p.join()); }
 
-    def __init__(self, at, radius, color):
-        self.at, self.radius, self.color = at, radius, color
-        self.angle = random.uniform(-0.75, 0.75) * math.pi
+    // Whether a cell is inside the grid and empty.
+    free(p) {
+        return p.every((c, i) => c >= 0 && c < this.grid[i]) && !this.used.has(p.join());
+    }
 
-    def depth(self, view):
-        self.place = view.project(self.at)
-        return self.place[3] - 0.3
+    // Advances every growing pipe. Returns false when the scene is complete.
+    grow(amount) {
+        this.growing = this.growing.filter(pipe => pipe.grow(amount));
+        while (this.waiting && this.growing.length < GROWING) {
+            this.waiting--;
+            for (let i = 0; i < 50; i++) {
+                const at = this.grid.map(cells => floor(Math.random() * cells));
+                if (this.free(at)) {
+                    // 3 apart: every color in turn, and not in the same order as the list.
+                    const color = COLORS[(this.first + this.waiting * 3) % COLORS.length];
+                    this.growing.push(new Pipe(this, at, color));
+                    break;
+                }
+            }
+        }
+        return this.growing.length > 0;
+    }
 
-    def draw(self, screen, view, background):
-        x, y, f, z = self.place
-        r, fog = self.radius * f, view.fog(z)
-        pygame.draw.circle(screen, shades(self.color, fog, background)[0], (x, y), r)
-        pygame.draw.circle(screen, shades(self.color, fog, background)[2], (x, y), r * 0.94)
-        pygame.draw.circle(screen, shades((235, 235, 225), fog, background)[2], (x, y), r * 0.76)
-        ink, red = shades((40, 40, 50), fog, background)[2], shades((210, 40, 40), fog, background)[2]
-        for i in range(-3, 4):
-            sin, cos = math.sin(i * math.pi / 4), math.cos(i * math.pi / 4)
-            pygame.draw.line(screen, ink, (x + r * 0.58 * sin, y - r * 0.58 * cos),
-                             (x + r * 0.7 * sin, y - r * 0.7 * cos), max(1, round(r * 0.05)))
-        angle = self.angle + 0.06 * math.sin(pygame.time.get_ticks() / 90 + self.angle * 9)
-        pygame.draw.line(screen, red, (x, y), (x + r * 0.6 * math.sin(angle), y - r * 0.6 * math.cos(angle)),
-                         max(1, round(r * 0.08)))
-        pygame.draw.circle(screen, ink, (x, y), max(1, r * 0.1))
+    // Draws every piece, back to front.
+    draw(view) {
+        ctx.fillStyle = `rgb(${BACKGROUND})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        [...this.pieces, ...this.growing.map(pipe => pipe.tip())]
+            .map(piece => [piece.depth(view), piece])
+            .sort((a, b) => b[0] - a[0])
+            .forEach(([, piece]) => piece.draw(view));
+    }
+}
 
+let scene, view, time, finished;
 
-# --- The pipes ------------------------------------------------------------------
+function start() {
+    const scale = min(1, LINES / (innerHeight * devicePixelRatio));
+    canvas.width = Math.round(innerWidth * devicePixelRatio * scale);
+    canvas.height = Math.round(innerHeight * devicePixelRatio * scale);
+    ctx.lineCap = ctx.lineJoin = "round";
+    // A bit wider than the screen, so that the pipes come in and out of it.
+    const grid = [max(4, Math.round(SIZE * innerWidth / innerHeight * 1.1)), SIZE, max(4, Math.round(SIZE * 0.8))];
+    scene = new Scene(grid);
+    view = new View(grid);
+    time = 0;
+    finished = null;
+}
 
-class Pipe:
-    """A pipe that grows cell by cell. In each one it goes from the side where it
-    came in to the middle of another side."""
+let last = 0;
+function frame(ms) {
+    const passed = min(0.1, (ms - last) / 1000);
+    last = ms;
+    time += passed;
+    if (finished === null && !scene.grow(SPEED * passed)) finished = time;
+    view.move(time);
+    scene.draw(view);
+    if (finished !== null && time > finished + HOLD) {
+        const gone = (time - finished - HOLD) / FADE;
+        ctx.globalAlpha = min(1, gone);
+        ctx.fillStyle = `rgb(${BACKGROUND})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalAlpha = 1;
+        if (gone >= 1) start();
+    }
+    requestAnimationFrame(frame);
+}
 
-    def __init__(self, scene, at, color):
-        self.scene, self.at, self.color = scene, at, color
-        self.left = random.randint(scene.grid[1] * 2, scene.grid[1] * 5)
-        self.straight = 0  # cells since the last turn
-        self.way = None    # the direction it goes in
-        self.done = 0      # how much of this cell is drawn, 0 to 1
-        self.run = None    # the last piece and its cells, while it goes straight
-        scene.used.add(at)
-        scene.pieces.append(Ball(at, RADIUS * 1.6, color))
-        self.enter()
+addEventListener("resize", start);
+start();
+requestAnimationFrame(frame);
+</script>
+EOF
 
-    def enter(self):
-        """Chooses how to go on from this cell, or to stop in it."""
-        came, at = self.way, self.at
-        free = [d for d in DIRECTIONS if self.scene.free(add(at, d))]
-        self.left -= 1
-        self.last = not free or self.left <= 0
-        turn = False
-        if not self.last:
-            # The longer it goes straight, the more likely it turns.
-            turn = came not in free or random.random() < min(0.35, 0.05 * self.straight)
-            if turn:
-                self.way = random.choice([d for d in free if d != came] or free)
-            turn = came is not None and self.way != came
-        self.straight = 0 if turn else self.straight + 1
-
-        start = at if came is None else add(at, came, -0.5)
-        self.extras = []  # what appears when the cell is complete
-        if self.last:
-            self.path = [start, at]
-            self.extras.append(Ball(at, RADIUS * 1.6, self.color))
-            return
-        end = add(at, self.way, 0.5)
-        self.scene.used.add(add(at, self.way))
-        self.path = [start, end]
-        if turn:
-            self.bend(start, end)
-        elif came is not None and random.random() < 0.05:
-            self.fitting(came)
-
-    def bend(self, start, end):
-        """The joint where the pipe turns, in the scene's style."""
-        style, at = self.scene.joints, self.at
-        if style == "balls":
-            self.path = [start, at, end]
-            self.extras.append(Ball(at, RADIUS * 1.35, self.color))
-            return
-        came = add(at, start, -1)  # from the side to the middle, half a cell
-        self.path = []
-        for i in range(6):
-            angle = i * math.pi / 10
-            self.path.append(add(add(start, came, math.sin(angle)), add(end, at, -1), 1 - math.cos(angle)))
-        if style == "flanges":
-            for side in (start, end):
-                inwards = add(at, side, -1)
-                self.extras.append(Tube([add(side, inwards, -0.12), add(side, inwards, 0.12)], RADIUS * 1.35, METAL))
-
-    def fitting(self, way):
-        """A valve, a gauge or, rarely, a teapot on a straight piece."""
-        at, extras = self.at, self.extras
-        ups = [d for d in DIRECTIONS if d != way and d != tuple(-c for c in way) and self.scene.free(add(at, d))]
-        if not ups:
-            return
-        collar = [Tube([add(at, way, -0.3), add(at, way, -0.18)], RADIUS * 1.35, METAL),
-                  Tube([add(at, way, 0.18), add(at, way, 0.3)], RADIUS * 1.35, METAL)]
-        kind = random.random()
-        up = (0, 1, 0) if (0, 1, 0) in ups else random.choice(ups)
-        if kind < 0.04:
-            self.teapot(add(at, up, 0.45), way)
-        elif kind < 0.45 and up == (0, 1, 0):
-            extras += collar + [Tube([at, add(at, up, 0.6)], RADIUS * 0.45, METAL),
-                                Dial(add(at, up, 0.85), 0.36, self.color)]
-        else:
-            other = random.choice([c for c in COLORS[:4] if c != self.color])
-            extras += collar + [Ball(at, RADIUS * 1.4, self.color), Tube([at, add(at, up, 0.62)], RADIUS * 0.4, METAL),
-                                Wheel(add(at, up, 0.62), up, 0.36, other)]
-            up = up if random.random() < 0.5 else None
-        if up:
-            self.scene.used.add(add(at, up))
-
-    def teapot(self, at, way):
-        """An old joke of 3D graphics, standing on the pipe."""
-        color = random.choice(COLORS)
-        side = way if way[1] == 0 else (1, 0, 0)
-        handle = [add(add(at, side, -0.26 - 0.22 * math.sin(i * math.pi / 5)), (0, 1, 0), 0.17 * math.cos(i * math.pi / 5))
-                  for i in range(6)]
-        self.extras += [Tube(handle, 0.04, color),
-                        Tube([add(at, side, 0.2), add(add(at, side, 0.52), (0, 1, 0), 0.22)], 0.06, color),
-                        Ball(at, 0.32, color, 0.1), Ball(add(at, (0, 1, 0), 0.34), 0.07, color, 0.12)]
-
-    def grow(self, amount):
-        """Advances some cells. Returns False when the pipe ends."""
-        self.done += amount
-        while self.done >= 1:
-            if self.run and self.straight > 1 and self.run[1] < 3:
-                self.run[0].points[1] = self.path[1]  # just longer
-                self.run[1] += 1
-            else:
-                piece = Tube(self.path, RADIUS, self.color)
-                self.scene.pieces.append(piece)
-                self.run = [piece, 1] if len(self.path) == 2 else None
-            self.scene.pieces += self.extras
-            if self.last:
-                return False
-            self.done -= 1
-            self.at = add(self.at, self.way)
-            self.enter()
-        return True
-
-    def tip(self):
-        """The piece of the cell being drawn, up to where it goes."""
-        full = self.done * (len(self.path) - 1)
-        whole = int(full)
-        a, b = self.path[whole], self.path[whole + 1]
-        return Tube(self.path[:whole + 1] + [add(a, add(b, a, -1), full - whole)], RADIUS, self.color)
-
-
-class Scene:
-    """The pipes grown so far, as pieces, and the ones still growing."""
-
-    def __init__(self, grid, pipes):
-        self.grid, self.waiting = grid, pipes
-        self.joints = random.choice(["curves", "curves", "flanges", "balls"])
-        self.colors = random.sample(COLORS, len(COLORS))
-        self.used, self.pieces, self.growing = set(), [], []
-
-    def free(self, p):
-        """Whether a cell is inside the grid and empty."""
-        return p not in self.used and all(0 <= c < cells for c, cells in zip(p, self.grid))
-
-    def grow(self, amount):
-        """Advances every growing pipe. Returns False when the scene is complete."""
-        self.growing = [pipe for pipe in self.growing if pipe.grow(amount)]
-        while self.waiting and len(self.growing) < GROWING:
-            self.waiting -= 1
-            for _ in range(50):
-                at = tuple(random.randrange(cells) for cells in self.grid)
-                if self.free(at):
-                    self.growing.append(Pipe(self, at, self.colors[self.waiting % len(self.colors)]))
-                    break
-        return bool(self.growing)
-
-
-def draw(screen, view, scene, background=(0, 0, 0)):
-    """Draws every piece, back to front."""
-    screen.fill(background)
-    pieces = scene.pieces + [pipe.tip() for pipe in scene.growing]
-    for _, _, piece in sorted(((-piece.depth(view), i, piece) for i, piece in enumerate(pieces))):
-        piece.draw(screen, view, background)
-
-
-def main():
-    args = options()
-    pygame.display.init()
-    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-    pygame.display.set_caption("pipes3d")
-    pygame.mouse.set_visible(False)
-    clock = pygame.time.Clock()
-    width, height = screen.get_size()
-    # A bit wider than the screen, so that the pipes come in and out of it.
-    grid = (max(4, round(args.size * width / height * 1.1)), args.size, max(4, round(args.size * 0.8)))
-    veil = pygame.Surface((width, height))
-    veil.fill(args.background)
-
-    while True:
-        scene, view = Scene(grid, args.pipes), View(width, height, grid)
-        time, finished = 0, None
-        while finished is None or time < finished + HOLD + FADE:
-            if any(event.type == pygame.QUIT for event in pygame.event.get()):
-                return
-            passed = min(0.1, clock.tick(FRAME_RATE) / 1000)
-            time += passed
-            if finished is None and not scene.grow(args.speed * passed):
-                finished = time
-            view.move(time)
-            draw(screen, view, scene, args.background)
-            if finished is not None and time > finished + HOLD:
-                veil.set_alpha(min(255, int(255 * (time - finished - HOLD) / FADE)))
-                screen.blit(veil, (0, 0))
-            pygame.display.flip()
-
-
-if __name__ == "__main__":
-    main()
+# Shown by the "web" theme next to this one; the page gets the options.
+exec "$(dirname "$(realpath "$0")")/web" "$page" "speed=$speed" "pipes=$pipes" "size=$size" "background=$background"

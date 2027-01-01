@@ -194,12 +194,12 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `aquarium` | An ASCII aquarium | `--background` | VTE¹, asciiquarium |
 | `pipes` | Pipes crawling across the screen, in 2D | `--count`, `--color`, `--background` | VTE¹, pipes.sh |
 | `bonsai` | A bonsai tree growing | `--message`, `--background` | VTE¹, cbonsai |
-| `mandelbrot` | An endless zoom into the Mandelbrot set | | ffplay |
-| `life` | Conway's Game of Life | `--color`, `--background` | ffplay |
+| `mandelbrot` | A deep zoom into the Mandelbrot set, to a different place each time | `--speed` | WebKitGTK¹ |
+| `life` | Conway's Game of Life | `--color`, `--background`, `--trail` | WebKitGTK¹ |
 | `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | WebKitGTK¹ |
 | `maze3d` | A walk through a random 3D maze, sometimes upside down | `--size`, `--speed`, `--color`, `--acid` | WebKitGTK¹ |
 | `matrix3d` | The Matrix rain in 3D | `--mode`, `--color`, `--background`, `--speed`, `--density`, `--clock`, `--knock` | WebKitGTK¹ |
-| `pipes3d` | 3D pipes growing until they fill the screen, with valves and gauges | `--speed`, `--pipes`, `--size`, `--background` | python, pygame |
+| `pipes3d` | 3D pipes growing until they fill the screen, with valves and gauges | `--speed`, `--pipes`, `--size`, `--background` | WebKitGTK¹ |
 | `shader` | A GLSL fragment shader (a plasma one by default) | file | glslViewer |
 | `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | WebKitGTK¹ |
 | `shaders` | 27 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | WebKitGTK¹ |
@@ -236,7 +236,7 @@ Mistakes, such as an unknown color, are reported in waysaver's log (see [Logs](#
 
 ### Writing a theme
 
-The example themes are short scripts (shell, plus one in Python): copy one and edit it to make your own. Any executable works, but they follow a convention that makes them self-describing:
+The example themes are short scripts (shell, and a few in Python): copy one and edit it to make your own. Any executable works, but they follow a convention that makes them self-describing:
 
 ```sh
 #!/bin/sh
@@ -256,11 +256,11 @@ exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$backgrou
 ```
 
 - **Metadata** goes at the top, one `THEME_*="value"` per line, with **literal values** (no `$HOME`, no `$(...)`), so it can be read without running the theme: `grep -H '^THEME_DESCRIPTION' ~/.config/waysaver/themes/*`.
-- `THEME_REQUIRES` lists the programs the theme needs; checking them makes a missing one show up clearly in the logs. Python modules and libraries are checked by the theme itself (see `web` and `pipes3d`).
+- `THEME_REQUIRES` lists the programs the theme needs; checking them makes a missing one show up clearly in the logs. Python modules and libraries are checked by the theme itself (see `web` and `terminal`).
 - `THEME_USAGE` shows its options, which it parses itself from its arguments. Check them **before** starting anything slow, and exit with an error message: it reaches waysaver's log.
 - **`exec`** the final program, so it is the process waysaver stops on wake (waysaver stops the whole process group anyway).
 - It must show itself **fullscreen** and keep running; one that exits within 2 seconds is considered broken (that monitor goes black). See [how themes work](#how-themes-work).
-- Write it in any language: in Python, the same `THEME_*="value"` lines are valid code (see `pipes3d`).
+- Write it in any language: in Python, the same `THEME_*="value"` lines are valid code (see `web`).
 
 Tips learned from the examples:
 

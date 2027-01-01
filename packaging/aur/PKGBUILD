@@ -21,11 +21,10 @@ optdepends=(
   'asciiquarium: aquarium theme'
   'pipes.sh: pipes theme'
   'cbonsai: bonsai theme'
-  'ffmpeg: life, mandelbrot and blur themes'
+  'ffmpeg: blur theme'
   'mpv: video and blur themes'
   'grim: blur theme'
-  'python-pygame: pipes3d theme'
-  'webkitgtk-6.0: web themes (text3d, maze3d, matrix3d, shaders, classics, shadertoy, web)'
+  'webkitgtk-6.0: web themes (shaders, classics, maze3d, pipes3d, mandelbrot, web...)'
   'glslviewer: shader theme'
 )
 install=waysaver.install

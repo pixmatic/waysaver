@@ -1,15 +1,211 @@
-#!/bin/sh
+#!/usr/bin/env bash
 THEME_NAME="Mandelbrot"
-THEME_DESCRIPTION="An endless zoom into the Mandelbrot set."
-THEME_VERSION="1.0"
-THEME_REQUIRES="ffplay"
-THEME_USAGE="mandelbrot"
+THEME_DESCRIPTION="A deep zoom into the Mandelbrot set, to a different place each time."
+THEME_VERSION="2.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="mandelbrot [--speed N]"
 
-# Example: waysaver 300 mandelbrot
+# Options:
+#   --speed N   zoom speed, e.g. 0.5 (slower) or 2 (faster); default 1
+#
+# Example: waysaver 300 mandelbrot --speed 0.5
+#
+# The page is plain HTML and JavaScript (WebGL, no libraries, no network),
+# written to the cache directory and shown by the "web" theme.
 
-for dep in $THEME_REQUIRES; do
-    command -v "$dep" >/dev/null || { echo "$0: $dep is not installed" >&2; exit 1; }
+fail() { echo "$0: $*" >&2; exit 2; }
+
+speed=1
+while (($#)); do
+    case $1 in
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
+        *) fail "unknown option: $1" ;;
+    esac
 done
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-# ffplay (part of FFmpeg) renders FFmpeg's built-in mandelbrot source.
-exec ffplay -fs -loglevel quiet -f lavfi -i mandelbrot
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/mandelbrot.html
+mkdir -p "${page%/*}"
+cat > "$page" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>mandelbrot</title>
+<style>html, body { margin: 0; height: 100%; background: #000; color: #888; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% } pre { padding: 2em }</style>
+<canvas></canvas>
+<script type="x-shader" id="vertex">#version 300 es
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }
+</script>
+<script type="x-shader" id="fragment">#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D orbit;  // the center's: z(n) at (n % WIDTH, n / WIDTH)
+uniform int orbitLength, most;
+uniform vec2 size;
+uniform float radius, tint, fade;
+out vec4 color;
+
+vec2 at(int n) { return texelFetch(orbit, ivec2(n % 1024, n / 1024), 0).xy; }
+vec2 times(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+
+// The GPU's numbers are too short to zoom this deep, so each pixel only follows
+// its difference `d` with the center, whose orbit comes computed with more
+// digits. When the pixel gets closer to 0 than to the center's orbit, or that
+// one ends, it goes on from the orbit's start ("rebasing").
+void main() {
+    vec2 c = (gl_FragCoord.xy - 0.5 * size) / (0.5 * size.y) * radius;
+    vec2 d = vec2(0), z = vec2(0);
+    int n = 0;
+    for (int i = 0; i < most; i++) {
+        d = times(2.0 * at(n) + d, d) + c;
+        n++;
+        z = at(n) + d;
+        float far = dot(z, z);
+        if (far > 1e4) {
+            float steps = float(i) + 2.0 - log2(0.5 * log2(far));
+            // Slower changes the deeper we are: there are more steps.
+            float t = 1.1 * log2(steps + 4.0) + tint;
+            vec3 c1 = 0.5 + 0.5 * cos(6.28318 * (t * vec3(1.0, 1.0, 1.0) + vec3(0.0, 0.12, 0.28)));
+            color = vec4(c1 * c1 * fade, 1);
+            return;
+        }
+        if (far < dot(d, d) || n >= orbitLength - 1) {
+            d = z;
+            n = 0;
+        }
+    }
+    color = vec4(0, 0, 0, 1);
+}
+</script>
+<script>
+// Options come in the URL fragment: #speed=...
+const SPEED = parseFloat(new URLSearchParams(location.hash.slice(1)).get("speed")) || 1;
+const WIDE = 1.6;         // radius of the first view
+const DEEPEST = 1e-12;    // of the last one: a number in JavaScript has 16 digits
+const MOST_STEPS = 1500;  // of the place we go to; more is slower
+const RATE = 0.22;        // how fast it zooms: the radius is divided by e^RATE each second
+const FADE = 2;           // seconds
+
+const canvas = document.querySelector("canvas");
+const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+
+// Steps until a point escapes, or `limit` if it doesn't.
+function escape(cx, cy, limit) {
+    let x = 0, y = 0, n = 0;
+    for (; n < limit && x * x + y * y < 16; n++) [x, y] = [x * x - y * y + cx, 2 * x * y + cy];
+    return n;
+}
+
+// Somewhere worth going: closer and closer, each time towards one of the points
+// that take longest to escape, which are on the edge of the set.
+function findPlace() {
+    let x = -0.6, y = 0, radius = 1.3, steps = 0;
+    while (radius > DEEPEST) {
+        const found = [];
+        for (let i = 0; i < 300; i++) {
+            const angle = Math.random() * 2 * Math.PI, far = Math.sqrt(Math.random()) * radius;
+            const px = x + far * Math.cos(angle), py = y + far * Math.sin(angle);
+            const n = escape(px, py, MOST_STEPS);
+            if (n < MOST_STEPS) found.push([n, px, py]);
+        }
+        if (!found.length) break;
+        found.sort((a, b) => b[0] - a[0]);
+        [steps, x, y] = found[Math.floor(Math.random() * Math.min(4, found.length))];
+        radius *= 0.3;
+    }
+    return { x, y, steps, deepest: Math.max(radius * 3, DEEPEST) };
+}
+
+let uniforms, place, scale = 1;
+
+function newPlace() {
+    // Some lead nowhere deep: the best of a few.
+    place = Array.from({ length: 4 }, findPlace).sort((a, b) => a.deepest - b.deepest)[0];
+    const orbit = [];
+    for (let x = 0, y = 0; orbit.length < 2 * (MOST_STEPS + 2) && x * x + y * y < 1e6;) {
+        orbit.push(x, y);
+        [x, y] = [x * x - y * y + place.x, 2 * x * y + place.y];
+    }
+    const rows = Math.ceil(orbit.length / 2048), data = new Float32Array(rows * 2048);
+    data.set(orbit);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, 1024, rows, 0, gl.RG, gl.FLOAT, data);
+    gl.uniform1i(uniforms.orbitLength, orbit.length / 2);
+    place.tint = Math.random();
+    place.time = 0;
+    place.duration = Math.log(WIDE / place.deepest) / RATE;
+}
+
+function setup() {
+    if (!gl) throw new Error("No WebGL 2 here");
+    const program = gl.createProgram();
+    for (const [type, id] of [[gl.VERTEX_SHADER, "vertex"], [gl.FRAGMENT_SHADER, "fragment"]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, document.getElementById(id).textContent);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    uniforms = Object.fromEntries(["orbitLength", "most", "size", "radius", "tint", "fade"]
+        .map(name => [name, gl.getUniformLocation(program, name)]));
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+}
+
+function resize() {
+    canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio * scale));
+    canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio * scale));
+}
+
+// Every 30 frames, lowers the resolution if they came slower than 30 per
+// second. The first ones (the engine starting) don't count.
+let count = 0, slow = 0;
+function adapt(ms) {
+    if (count++ < 30) return;
+    slow += ms;
+    if (count % 30) return;
+    if (slow / 30 > 34 && scale > 0.25) {
+        scale = Math.max(0.25, scale * 0.75);
+        resize();
+    }
+    slow = 0;
+}
+
+let last = 0;
+function frame(ms) {
+    const passed = last ? ms - last : 0;
+    last = ms;
+    adapt(passed);
+    place.time += Math.min(0.1, passed / 1000) * SPEED;
+    if (place.time > place.duration) newPlace();
+    const radius = WIDE * Math.exp(-RATE * place.time);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(uniforms.size, canvas.width, canvas.height);
+    gl.uniform1f(uniforms.radius, radius);
+    // More steps the deeper it is, up to a few more than the center takes.
+    gl.uniform1i(uniforms.most, Math.min(MOST_STEPS + 500, 200 + 75 * Math.log2(WIDE / radius)));
+    gl.uniform1f(uniforms.tint, place.tint - place.time * 0.015);
+    gl.uniform1f(uniforms.fade, Math.min(1, place.time / FADE, (place.duration - place.time) / FADE));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    requestAnimationFrame(frame);
+}
+
+try {
+    setup();
+    newPlace();
+    addEventListener("resize", resize);
+    resize();
+    requestAnimationFrame(frame);
+} catch (error) {
+    const pre = document.createElement("pre");
+    pre.textContent = error.message;
+    canvas.replaceWith(pre);
+}
+</script>
+EOF
+
+# Shown by the "web" theme next to this one; the page gets the options.
+exec "$(dirname "$(realpath "$0")")/web" "$page" "speed=$speed"
