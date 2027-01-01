@@ -24,7 +24,6 @@ pkgbase = waysaver
 	optdepends = mpv: video theme
 	optdepends = grim: blur theme
 	optdepends = webkitgtk-6.0: web themes (shaders, classics, maze3d, pipes3d, mandelbrot, web...)
-	optdepends = glslviewer: shader theme
 	source = waysaver-1.0.0beta1.tar.gz::https://github.com/pixmatic/waysaver/archive/refs/tags/v1.0.0-beta.1.tar.gz
 	sha256sums = a1f515d506f10b3d35387d676c165d6231b37f67f42bf4cc2961f5634f0d3154
 

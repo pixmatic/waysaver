@@ -24,7 +24,6 @@ optdepends=(
   'mpv: video theme'
   'grim: blur theme'
   'webkitgtk-6.0: web themes (shaders, classics, maze3d, pipes3d, mandelbrot, web...)'
-  'glslviewer: shader theme'
 )
 install=waysaver.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")

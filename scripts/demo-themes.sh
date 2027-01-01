@@ -120,7 +120,6 @@ run text3d            "$WEBKIT"     text3d       --color gold --background "#102
 run maze3d            "$WEBKIT"     maze3d       --size 6 --speed 1.5 --color 30
 run matrix3d          "$WEBKIT"     matrix3d     --color "#3cf" --mode hex --clock
 run pipes3d           "$WEBKIT"     pipes3d      --speed 30 --background 0a1020
-run shader            glslViewer    shader
 run shadertoy         "$WEBKIT"     shadertoy
 run shaders           "$WEBKIT"     shaders      --speed 0.5 prococean
 run shaders-random    "$WEBKIT"     shaders

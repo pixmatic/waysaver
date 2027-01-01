@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 THEME_NAME="Shaders"
-THEME_DESCRIPTION="27 GLSL shaders from Shadertoy (oceans, stars, fire, neon...), one at random or by name."
-THEME_VERSION="1.0"
+THEME_DESCRIPTION="28 GLSL shaders (oceans, stars, fire, neon...), one at random or by name."
+THEME_VERSION="1.1"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
 THEME_USAGE="shaders [--speed N] [--scale N|auto] [NAME|FILE.frag|random]"
 
@@ -19,7 +19,8 @@ THEME_USAGE="shaders [--speed N] [--scale N|auto] [NAME|FILE.frag|random]"
 # The shaders are looked up in ~/.config/waysaver/shaders, in the "shaders"
 # directory next to this theme's one, and in the system-wide ones. Put yours
 # there too: code from the "Image" tab of shadertoy.com works as is, if it
-# doesn't use textures or sound. Two marker lines, on their own, split a file:
+# doesn't use textures or sound. So do most files made for glslViewer or The
+# Book of Shaders, with a main() and uniforms like u_time. Two marker lines, on their own, split a file:
 #   //! buffer    what follows is "Buffer A", which the image reads as iChannel0
 #   //! variant   what follows is another version; one is picked at random
 #
@@ -114,6 +115,15 @@ uniform sampler2D iChannel0, iChannel1, iChannel2, iChannel3;
 out vec4 waysaverColor;
 #line 1
 `;
+// The other kind of file, with its own main(). Those without a #version are in
+// the first GLSL ES, which has no default precision.
+const isWhole = source => /\bvoid\s+main\s*\(/.test(source) && !/\bmainImage\b/.test(source);
+const OLD_VERTEX = `attribute vec2 position;
+void main() { gl_Position = vec4(position, 0.0, 1.0); }`;
+const OLD_HEAD = `precision highp float;
+precision highp int;
+#line 1
+`;
 const TAIL = `
 void main() {
     vec4 color = vec4(0.0, 0.0, 0.0, 1.0);
@@ -123,7 +133,12 @@ void main() {
 
 function compile(source) {
     const program = gl.createProgram();
-    const shaders = [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, HEAD + source + TAIL]].map(([type, text]) => {
+    let vertex = VERTEX, fragment = HEAD + source + TAIL;
+    if (isWhole(source)) {
+        fragment = source.trim(); // a #version only counts in the first line
+        if (!fragment.startsWith("#version")) [vertex, fragment] = [OLD_VERTEX, OLD_HEAD + source];
+    }
+    const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([type, text]) => {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, text);
         gl.compileShader(shader);
@@ -135,7 +150,8 @@ function compile(source) {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS))
         throw new Error(gl.getShaderInfoLog(shaders[1]) || gl.getProgramInfoLog(program));
     const uniforms = {};
-    for (const name of ["iResolution", "iTime", "iTimeDelta", "iFrameRate", "iFrame", "iDate", "iChannelResolution"])
+    for (const name of ["iResolution", "iTime", "iTimeDelta", "iFrameRate", "iFrame", "iDate", "iChannelResolution",
+                        "u_resolution", "u_time", "u_delta", "u_frame", "u_date"])
         uniforms[name] = gl.getUniformLocation(program, name);
     return { program, uniforms };
 }
@@ -192,9 +208,17 @@ function draw({ program, uniforms }, output, input, time, delta, count) {
     gl.uniform1f(uniforms.iTimeDelta, delta);
     gl.uniform1f(uniforms.iFrameRate, delta ? 1 / delta : 60);
     gl.uniform1i(uniforms.iFrame, count);
-    gl.uniform4f(uniforms.iDate, now.getFullYear(), now.getMonth(), now.getDate(),
-                 now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds());
+    const date = [now.getFullYear(), now.getMonth(), now.getDate(),
+        now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()];
+    gl.uniform4f(uniforms.iDate, ...date);
     gl.uniform3f(uniforms.iChannelResolution, width, height, 1);
+    // The names of glslViewer. Each file uses one set or the other; setting a
+    // uniform it doesn't have does nothing.
+    gl.uniform2f(uniforms.u_resolution, width, height);
+    gl.uniform1f(uniforms.u_time, time);
+    gl.uniform1f(uniforms.u_delta, delta);
+    gl.uniform1i(uniforms.u_frame, count);
+    gl.uniform4f(uniforms.u_date, ...date);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 

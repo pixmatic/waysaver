@@ -1,13 +1,13 @@
 # Shaders
 
-What the [`shaders`](../themes/shaders) theme shows: 27 shaders published by their authors on [Shadertoy](https://www.shadertoy.com). They were taken from [XScreenSaver](https://www.jwz.org/xscreensaver/) 6.15, by Jamie Zawinski, which includes them as scripts. The script around each one was removed, and two functions with no known license were written again for waysaver: the smoothing of edges in `neongravity` and the colors of hot things in `stardome`. Each file starts with its title, author, address and date.
+What the [`shaders`](../themes/shaders) theme shows: 27 shaders published by their authors on [Shadertoy](https://www.shadertoy.com), and `plasma`, which is waysaver's own and has its license. The 27 were taken from [XScreenSaver](https://www.jwz.org/xscreensaver/) 6.15, by Jamie Zawinski, which includes them as scripts. The script around each one was removed, and two functions with no known license were written again for waysaver: the smoothing of edges in `neongravity` and the colors of hot things in `stardome`. Each file starts with its title, author, address and date.
 
 ```sh
 waysaver 300 shaders                # another one each time
 waysaver 300 shaders prococean      # by name
 ```
 
-These files keep their own licenses, not waysaver's:
+Those 27 files keep their own licenses, not waysaver's:
 
 | Name | Original | Author | License |
 |---|---|---|---|
