@@ -1,51 +1,149 @@
-#!/bin/sh
+#!/usr/bin/env bash
 THEME_NAME="Clock"
 THEME_DESCRIPTION="A big clock bouncing around the screen (so nothing stays on the same pixels), or still in the center."
-THEME_VERSION="1.2"
-THEME_REQUIRES="tty-clock"
-THEME_USAGE="clock [--still] [--color NAME] [--background RRGGBB]"
+THEME_VERSION="2.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="clock [--still] [--color COLOR] [--background RRGGBB] [--speed N]"
 
-# Example: waysaver 300 clock --still --color yellow --background 1a1a2e
-#
 # Options:
 #   --still               keep the clock in the center instead of bouncing
-#   --color NAME          black, red, green, yellow, blue, magenta, cyan or white; default green
+#   --color COLOR         RRGGBB or black, red, green, yellow, blue, magenta, cyan
+#                         or white; default green
 #   --background RRGGBB   background color; default 000000 (black)
-
-for dep in $THEME_REQUIRES; do
-    command -v "$dep" >/dev/null || { echo "$0: $dep is not installed" >&2; exit 1; }
-done
+#   --speed N             how fast it moves: e.g. 0.5 (slower) or 2; default 1
+#
+# Example: waysaver 300 clock --still --color yellow --background 1a1a2e
+#
+# The page is plain HTML and JavaScript (no libraries, no network), written to
+# the cache directory and shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
-# Whether $1 is a color as RRGGBB (hex).
-is_rgb() { case $1 in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;; *) return 1 ;; esac; }
-# The terminal color number (0-7) of a color name.
-color_index() {
+# A color name, or RRGGBB (hex), as RRGGBB.
+to_rgb() {
     case $1 in
-        black) echo 0 ;; red) echo 1 ;; green) echo 2 ;; yellow) echo 3 ;;
-        blue) echo 4 ;; magenta) echo 5 ;; cyan) echo 6 ;; white) echo 7 ;;
-        *) return 1 ;;
+        black) echo 000000 ;; red) echo ff5050 ;; green) echo 3ddc5a ;; yellow) echo ffd23c ;;
+        blue) echo 4c8dff ;; magenta) echo e668e0 ;; cyan) echo 35d4e0 ;; white) echo f0f0f0 ;;
+        *) [[ $1 =~ ^[0-9a-fA-F]{6}$ ]] && echo "$1" ;;
     esac
 }
 
-move=-r color=green background=000000
-while [ $# -gt 0 ]; do
+still= color=green background=000000 speed=${WAYSAVER_SPEED:-1}
+while (($#)); do
     case $1 in
-        --still) move=-c; shift; continue ;;
-    esac
-    [ $# -ge 2 ] || case $1 in --*) fail "$1 needs a value" ;; esac
-    case $1 in
-        --color) color=$2 ;;
-        --background) background=$2 ;;
+        --still) still=1; shift ;;
+        --color) color=${2:-}; shift 2 || fail "--color needs a value" ;;
+        --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         *) fail "unknown option: $1" ;;
     esac
-    shift 2
 done
-number=$(color_index "$color") || fail "--color must be black, red, green, yellow, blue, magenta, cyan or white"
-is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
+color=$(to_rgb "$color") || fail "--color must be RRGGBB or black, red, green, yellow, blue, magenta, cyan or white"
+[[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 101828"
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-# Shown by the "terminal" theme next to this one.
-viewer=$(dirname "$(realpath "$0")")/terminal
-[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
-exec "$viewer" --lines 24 --background "$background" \
-    tty-clock -s "$move" -C "$number"
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/clock-${WAYSAVER_OUTPUT:-screen}.html
+mkdir -p "${page%/*}"
+cat > "$page" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>clock</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% }</style>
+<canvas></canvas>
+<script>
+// Options come in the URL fragment: #still=...&color=...&background=...&speed=...
+const opt = new URLSearchParams(location.hash.slice(1));
+const STILL = Boolean(opt.get("still"));
+const SPEED = parseFloat(opt.get("speed")) || 1;
+const COLOR = "#" + (opt.get("color") || "3ddc5a");
+const BACKGROUND = "#" + (opt.get("background") || "000000");
+const PACE = 0.06;     // of the screen's short side, per second, on each axis
+
+// Each digit, 3 blocks wide and 5 high.
+const DIGITS = [
+    "#### ## ## ####", " # ##  #  # ###", "###  #####  ###", "###  ####  ####", "# ## ####  #  #",
+    "####  ###  ####", "####  #### ####", "###  #  #  #  #", "#### ##### ####", "#### ####  ####",
+];
+const COLUMNS = 27;    // blocks that HH:MM:SS takes, with the gaps
+const LINES = 7;       // and with the date below
+
+const canvas = document.querySelector("canvas");
+const ctx = canvas.getContext("2d", { alpha: false });
+let block, x, y, dx = Math.random() < 0.5 ? 1 : -1, dy = Math.random() < 0.5 ? 1 : -1;
+
+function start() {
+    canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio));
+    canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+    block = Math.max(1, Math.round(Math.min(canvas.width / 48, canvas.height / 16)));
+    const part = () => STILL ? 0.5 : Math.random();
+    x = part() * (canvas.width - COLUMNS * block);
+    y = part() * (canvas.height - LINES * block);
+}
+
+// The blocks of the time, as one shape: no seams between them.
+function time(now, left, top) {
+    const text = [now.getHours(), now.getMinutes(), now.getSeconds()]
+        .map((n) => String(n).padStart(2, "0")).join(":");
+    ctx.beginPath();
+    for (const char of text) {
+        if (char === ":") {
+            for (const row of [1, 3]) ctx.rect(left, top + row * block, block, block);
+            left += 2 * block;
+            continue;
+        }
+        [...DIGITS[char]].forEach((mark, i) => {
+            if (mark === "#") ctx.rect(left + i % 3 * block, top + Math.floor(i / 3) * block, block, block);
+        });
+        left += 4 * block;
+    }
+    ctx.fill();
+}
+
+function paint() {
+    const now = new Date(), left = Math.round(x), top = Math.round(y);
+    ctx.fillStyle = BACKGROUND;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = COLOR;
+    time(now, left, top);
+    ctx.font = `${block * 1.1}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.globalAlpha = 0.7;
+    ctx.fillText(now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }),
+        left + COLUMNS * block / 2, top + 6.7 * block);
+    ctx.globalAlpha = 1;
+}
+
+let last = 0, shown = 0;
+function frame(ms) {
+    const seconds = Math.min(0.1, last ? (ms - last) / 1000 : 0);
+    last = ms;
+    if (!STILL) {
+        const step = PACE * SPEED * Math.min(canvas.width, canvas.height) * seconds;
+        const right = Math.max(0, canvas.width - COLUMNS * block), bottom = Math.max(0, canvas.height - LINES * block);
+        x += dx * step;
+        y += dy * step;
+        if (x <= 0) dx = 1; else if (x >= right) dx = -1;
+        if (y <= 0) dy = 1; else if (y >= bottom) dy = -1;
+        x = Math.min(right, Math.max(0, x));
+        y = Math.min(bottom, Math.max(0, y));
+    }
+    // A still clock is only painted when the second changes.
+    const second = Math.floor(Date.now() / 1000);
+    if (!STILL || second !== shown) {
+        shown = second;
+        paint();
+    }
+    requestAnimationFrame(frame);
+}
+
+addEventListener("resize", () => { start(); shown = 0; });
+start();
+requestAnimationFrame(frame);
+</script>
+EOF
+
+# Shown by the "web" theme next to this one; the page gets the options.
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "still=$still" "color=$color" "background=$background" "speed=$speed"

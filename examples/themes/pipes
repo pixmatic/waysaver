@@ -1,54 +1,176 @@
-#!/bin/sh
+#!/usr/bin/env bash
 THEME_NAME="Pipes"
-THEME_DESCRIPTION="Colored pipes crawling across a terminal, the 2D way."
-THEME_VERSION="1.1"
-THEME_REQUIRES="pipes.sh"
-THEME_USAGE="pipes [--count N] [--color NAME] [--background RRGGBB]"
+THEME_DESCRIPTION="Colored pipes crawling across the screen, the 2D way."
+THEME_VERSION="2.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="pipes [--count N] [--color COLOR] [--background RRGGBB] [--speed N]"
 
-# Example: waysaver 300 pipes --count 5 --background 202020
-#
 # Options:
 #   --count N             pipes at the same time, 1-20; default 3
-#   --color NAME          black, red, green, yellow, blue, magenta, cyan or white; default: all colors
+#   --color COLOR         RRGGBB or black, red, green, yellow, blue, magenta, cyan
+#                         or white; default: all colors
 #   --background RRGGBB   background color; default 000000 (black)
-
-for dep in $THEME_REQUIRES; do
-    command -v "$dep" >/dev/null || { echo "$0: $dep is not installed" >&2; exit 1; }
-done
+#   --speed N             e.g. 0.5 (slower) or 2 (faster); default 1
+#
+# Example: waysaver 300 pipes --count 5 --background 202020
+#
+# After the looks of pipes.sh, with code of its own.
+# The page is plain HTML and JavaScript (no libraries, no network), written to
+# the cache directory and shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
-# Whether $1 is a color as RRGGBB (hex).
-is_rgb() { case $1 in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;; *) return 1 ;; esac; }
-# The terminal color number (0-7) of a color name.
-color_index() {
+# A color name, or RRGGBB (hex), as RRGGBB.
+to_rgb() {
     case $1 in
-        black) echo 0 ;; red) echo 1 ;; green) echo 2 ;; yellow) echo 3 ;;
-        blue) echo 4 ;; magenta) echo 5 ;; cyan) echo 6 ;; white) echo 7 ;;
-        *) return 1 ;;
+        black) echo 000000 ;; red) echo ff5050 ;; green) echo 3ddc5a ;; yellow) echo ffd23c ;;
+        blue) echo 4c8dff ;; magenta) echo e668e0 ;; cyan) echo 35d4e0 ;; white) echo f0f0f0 ;;
+        *) [[ $1 =~ ^[0-9a-fA-F]{6}$ ]] && echo "$1" ;;
     esac
 }
 
-count=3 color= background=000000
-while [ $# -gt 0 ]; do
-    [ $# -ge 2 ] || case $1 in --*) fail "$1 needs a value" ;; esac
+count=3 color= background=000000 speed=${WAYSAVER_SPEED:-1}
+while (($#)); do
     case $1 in
-        --count) count=$2 ;;
-        --color) color=$2 ;;
-        --background) background=$2 ;;
+        --count) count=${2:-}; shift 2 || fail "--count needs a value" ;;
+        --color) color=${2:-}; shift 2 || fail "--color needs a value" ;;
+        --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         *) fail "unknown option: $1" ;;
     esac
-    shift 2
 done
-case $count in '' | *[!0-9]*) fail "--count must be a number" ;; esac
-[ "$count" -ge 1 ] && [ "$count" -le 20 ] || fail "--count must be 1-20"
-colors=
-if [ -n "$color" ]; then
-    colors="-c $(color_index "$color")" || fail "--color must be black, red, green, yellow, blue, magenta, cyan or white"
+[[ $count =~ ^([1-9]|1[0-9]|20)$ ]] || fail "--count must be 1-20"
+if [[ -n $color ]]; then
+    color=$(to_rgb "$color") || fail "--color must be RRGGBB or black, red, green, yellow, blue, magenta, cyan or white"
 fi
-is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
+[[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 101828"
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-# Shown by the "terminal" theme next to this one.
-# $colors is an option and its value, or nothing.
-viewer=$(dirname "$(realpath "$0")")/terminal
-[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
-exec "$viewer" --background "$background" pipes.sh -p "$count" $colors
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/pipes-${WAYSAVER_OUTPUT:-screen}.html
+mkdir -p "${page%/*}"
+cat > "$page" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>pipes</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% }</style>
+<canvas></canvas>
+<script>
+// Options come in the URL fragment: #count=...&color=...&background=...&speed=...
+const opt = new URLSearchParams(location.hash.slice(1));
+const COUNT = parseInt(opt.get("count")) || 3;
+const SPEED = parseFloat(opt.get("speed")) || 1;
+const BACKGROUND = "#" + (opt.get("background") || "000000");
+const ROWS = 27;       // cells on the short side of the screen
+const PACE = 13;       // cells per second that each pipe crawls
+const TURN = 0.2;      // how likely it is to turn in each cell
+const FADE = 1.5;      // seconds to fade out when the screen is full
+const COLORS = opt.get("color") ? [opt.get("color")]
+    : ["ff5050", "3ddc5a", "ffd23c", "4c8dff", "e668e0", "35d4e0", "f0f0f0", "ff944d"];
+
+const canvas = document.querySelector("canvas");
+const ctx = canvas.getContext("2d", { alpha: false });
+// The finished cells stay in `done`; each frame adds the ends that are growing.
+const done = document.createElement("canvas"), doneCtx = done.getContext("2d");
+
+// Directions: 0 up, 1 right, 2 down, 3 left.
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+const int = (n) => Math.floor(Math.random() * n);
+
+// A pipe's cross-section, from the outside in: [width, brightness]. The dark
+// outline tells it from the pipes it crosses.
+const LAYERS = [[1, 0.12], [0.84, 0.45], [0.66, 0.7], [0.46, 0.9], [0.2, 1.15]];
+const shades = new Map(COLORS.map((color) => [color, LAYERS.map(([, light]) => {
+    const rgb = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16));
+    return `rgb(${rgb.map((c) => Math.min(255, Math.round(c * light + (light > 1 ? 30 : 0))))})`;
+})]));
+
+let size, columns, rows, pipes, drawn, full, fading;
+
+function start() {
+    canvas.width = done.width = Math.max(1, Math.round(innerWidth * devicePixelRatio));
+    canvas.height = done.height = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+    // An even number of whole pixels, so that the cells join without seams.
+    size = Math.max(4, 2 * Math.round(Math.min(canvas.width, canvas.height) / ROWS / 2));
+    columns = Math.ceil(canvas.width / size);
+    rows = Math.ceil(canvas.height / size);
+    // Cleared once there is a pipe almost everywhere, but not too often.
+    full = Math.max(columns * rows, 20 * PACE * COUNT);
+    clear();
+}
+
+function clear() {
+    doneCtx.clearRect(0, 0, done.width, done.height);
+    drawn = fading = 0;
+    pipes = Array.from({ length: COUNT }, (_, i) => {
+        const from = int(4);
+        return { x: int(columns), y: int(rows), from, to: from, color: COLORS[(i + int(2)) % COLORS.length], grown: 0 };
+    });
+}
+
+// Draws a pipe's cell up to `part` of it (0 to 1). `from` is the direction it
+// came in, `to` the one it leaves in.
+function draw(ctx, { x, y, from, to, color }, part) {
+    const half = size / 2, cx = x * size + half, cy = y * size + half;
+    ctx.beginPath();
+    if (from === to) {
+        const sx = cx - DX[from] * half, sy = cy - DY[from] * half;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + DX[from] * size * part, sy + DY[from] * size * part);
+    } else {
+        // A quarter of a circle around the corner between both sides.
+        const right = (to - from + 4) % 4 === 1;
+        const begin = Math.atan2(-DY[to], -DX[to]);
+        ctx.arc(cx + (DX[to] - DX[from]) * half, cy + (DY[to] - DY[from]) * half, half,
+            begin, begin + (right ? 1 : -1) * Math.PI / 2 * part, !right);
+    }
+    LAYERS.forEach(([width], i) => {
+        ctx.lineWidth = size * 0.62 * width;
+        ctx.strokeStyle = shades.get(color)[i];
+        ctx.stroke();
+    });
+}
+
+// On to the next cell. Those that leave by one side come back by the other, in
+// another color.
+function advance(pipe) {
+    draw(doneCtx, pipe, 1);
+    drawn++;
+    const x = pipe.x + DX[pipe.to], y = pipe.y + DY[pipe.to];
+    pipe.x = (x + columns) % columns;
+    pipe.y = (y + rows) % rows;
+    if (x !== pipe.x || y !== pipe.y) pipe.color = COLORS[int(COLORS.length)];
+    pipe.from = pipe.to;
+    if (Math.random() < TURN) pipe.to = (pipe.from + (Math.random() < 0.5 ? 1 : 3)) % 4;
+}
+
+let last = 0;
+function frame(ms) {
+    const seconds = Math.min(0.1, last ? (ms - last) / 1000 : 0);
+    last = ms;
+    if (drawn >= full) {
+        fading += seconds / FADE;
+        if (fading >= 1) clear();
+    }
+    ctx.fillStyle = BACKGROUND;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalAlpha = 1 - fading;
+    for (const pipe of pipes) {
+        if (!fading) pipe.grown += seconds * PACE * SPEED;
+        for (; pipe.grown >= 1; pipe.grown--) advance(pipe);
+    }
+    ctx.drawImage(done, 0, 0);
+    for (const pipe of pipes) if (pipe.grown > 0) draw(ctx, pipe, pipe.grown);
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+}
+
+addEventListener("resize", start);
+start();
+requestAnimationFrame(frame);
+</script>
+EOF
+
+# Shown by the "web" theme next to this one; the page gets the options.
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "count=$count" "color=$color" "background=$background" "speed=$speed"

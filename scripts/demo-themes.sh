@@ -100,12 +100,12 @@ run matrix            cmatrix       matrix       --color cyan --background 00101
 run matrix-live       cmatrix       matrix-live  --color red
 run marquee           figlet        marquee      --font slant --background 101828 "waysaver"
 run marquee-live      figlet        marquee      --transparent --color cyan "waysaver"
-run clock             tty-clock     clock        --color yellow --background 1a1a2e
-run clock-still       tty-clock     clock        --still --color red
+run clock             "$WEBKIT"     clock        --color yellow --background 1a1a2e
+run clock-still       "$WEBKIT"     clock        --still --color red
 run jumpclock         figlet        jumpclock    --font slant --color cyan 2
 run aquarium          asciiquarium  aquarium     --background 001a33
-run pipes             pipes.sh      pipes        --count 5 --background 202020
-run bonsai            cbonsai       bonsai       --message "waysaver" --background 0d1a0d
+run pipes             "$WEBKIT"     pipes        --count 5 --background 202020
+run bonsai            "$WEBKIT"     bonsai       --message "waysaver" --background 0d1a0d
 
 # Simulations
 run mandelbrot        "$WEBKIT"     mandelbrot   --speed 4

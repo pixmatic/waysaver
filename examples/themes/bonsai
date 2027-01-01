@@ -1,39 +1,252 @@
-#!/bin/sh
+#!/usr/bin/env bash
 THEME_NAME="Bonsai"
 THEME_DESCRIPTION="A bonsai tree growing, again and again, with an optional message."
-THEME_VERSION="1.1"
-THEME_REQUIRES="cbonsai"
-THEME_USAGE="bonsai [--message TEXT] [--background RRGGBB]"
+THEME_VERSION="2.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="bonsai [--message TEXT] [--background RRGGBB] [--speed N]"
 
-# Example: waysaver 300 bonsai --message "Back soon" --background 0d1a0d
-#
 # Options:
 #   --message TEXT        a message next to the tree
 #   --background RRGGBB   background color; default 000000 (black)
-
-for dep in $THEME_REQUIRES; do
-    command -v "$dep" >/dev/null || { echo "$0: $dep is not installed" >&2; exit 1; }
-done
+#   --speed N             e.g. 0.5 (slower) or 2 (faster); default 1
+#
+# Example: waysaver 300 bonsai --message "Back soon" --background 0d1a0d
+#
+# After the idea of cbonsai, with code of its own.
+# The page is plain HTML and JavaScript (no libraries, no network), written to
+# the cache directory and shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
-# Whether $1 is a color as RRGGBB (hex).
-is_rgb() { case $1 in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;; *) return 1 ;; esac; }
 
-message= background=000000
-while [ $# -gt 0 ]; do
-    [ $# -ge 2 ] || case $1 in --*) fail "$1 needs a value" ;; esac
+message= background=000000 speed=${WAYSAVER_SPEED:-1}
+while (($#)); do
     case $1 in
-        --message) message=$2 ;;
-        --background) background=$2 ;;
+        --message) message=${2:-}; shift 2 || fail "--message needs a value" ;;
+        --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         *) fail "unknown option: $1" ;;
     esac
-    shift 2
 done
-is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
+[[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 101828"
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-# Shown by the "terminal" theme next to this one.
-# -l: watch it grow; -i: grow a new one when finished.
-viewer=$(dirname "$(realpath "$0")")/terminal
-[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/terminal
-exec "$viewer" --lines 40 --background "$background" \
-    cbonsai -l -i ${message:+-m "$message"}
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/bonsai-${WAYSAVER_OUTPUT:-screen}.html
+mkdir -p "${page%/*}"
+cat > "$page" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>bonsai</title>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; cursor: none }
+canvas { display: block; width: 100%; height: 100% }
+p { position: absolute; top: 50%; margin: 0; width: 34%; transform: translateY(-50%); text-align: center;
+    font: 5vmin/1.4 serif; color: #d8d0c0; overflow-wrap: break-word }</style>
+<canvas></canvas>
+<p></p>
+<script>
+// Options come in the URL fragment: #message=...&background=...&speed=...
+const opt = new URLSearchParams(location.hash.slice(1));
+const SPEED = parseFloat(opt.get("speed")) || 1;
+const MESSAGE = opt.get("message") || "";
+const HOLD = 6, FADE = 1.5; // seconds that a finished tree stays, and takes to go
+const STEP = 3;             // length of each piece of wood
+const PACE = 24;            // pieces per second of each branch
+const LEAVES = 110;         // leaves per second of each clump
+
+const canvas = document.querySelector("canvas");
+const ctx = canvas.getContext("2d");
+const text = document.querySelector("p");
+document.body.style.background = "#" + (opt.get("background") || "000000");
+text.textContent = MESSAGE;
+
+const rand = (from, to) => from + Math.random() * (to - from);
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+// Hue, saturation and lightness of the leaves: from the shade to the light.
+// Mostly green, and now and then in autumn or in blossom.
+const FOLIAGE = [
+    { from: [135, 45, 13], to: [88, 52, 50] },
+    { from: [135, 45, 13], to: [88, 52, 50] },
+    { from: [150, 40, 13], to: [110, 38, 48] },
+    { from: [5, 65, 18], to: [32, 88, 54] },
+    { from: [335, 40, 32], to: [345, 75, 84] },
+];
+const POTS = [[215, 42, 32], [14, 48, 34], [165, 25, 34], [265, 18, 30]];
+
+let growing; // the branches and clumps that are not finished
+let foliage, waited, unit;
+
+// Everything is drawn in units of 1/1080 of the screen's height, with the
+// origin where the trunk leaves the pot.
+function start() {
+    canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio));
+    canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+    plant();
+}
+
+function plant() {
+    const { width, height } = canvas;
+    unit = Math.min(height / 1080, width / (MESSAGE ? 1700 : 1100));
+    // Not always in the same place, to spare the screen.
+    const left = Math.random() < 0.5;
+    const middle = MESSAGE ? (left ? 0.3 : 0.7) : 0.5;
+    text.style.left = left ? "58%" : "8%";
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, width, height);
+    ctx.setTransform(unit, 0, 0, unit, width * middle + rand(-60, 60) * unit, height / 2 + rand(310, 350) * unit);
+    canvas.style.opacity = text.style.opacity = 1;
+    waited = 0;
+    foliage = pick(FOLIAGE);
+    pot(pick(POTS));
+    // The trunk leans to one side and comes back, more or less.
+    const lean = pick([-1, 1]);
+    growing = [{
+        grow: wood, trunk: true, x: 0, y: 8, angle: -Math.PI / 2, heading: -Math.PI / 2,
+        lean, bend: rand(0.55, 0.95), wave: rand(1.1, 1.6), width: rand(60, 76), age: 0, life: Math.round(rand(165, 195)),
+        side: -lean, next: rand(0.33, 0.4), due: 0, bark: newBark(),
+    }];
+}
+
+function pot([hue, saturation, light]) {
+    const shade = (l) => `hsl(${hue} ${saturation}% ${l}%)`;
+    const across = (half) => {
+        const gradient = ctx.createLinearGradient(-half, 0, half, 0);
+        [[0, 0.55], [0.25, 1.35], [0.5, 1], [1, 0.4]].forEach(([at, k]) => gradient.addColorStop(at, shade(light * k)));
+        return gradient;
+    };
+    for (const side of [-1, 1]) { // the feet
+        ctx.fillStyle = shade(light * 0.4);
+        ctx.fillRect(side * 130 - 28, 105, 56, 18);
+    }
+    ctx.fillStyle = across(205);
+    ctx.beginPath();
+    ctx.moveTo(-200, 30);
+    ctx.bezierCurveTo(-195, 80, -180, 110, -150, 112);
+    ctx.lineTo(150, 112);
+    ctx.bezierCurveTo(180, 110, 195, 80, 200, 30);
+    ctx.fill();
+    // The soil, covered in moss.
+    ctx.fillStyle = "hsl(95 30% 14%)";
+    ctx.beginPath();
+    ctx.ellipse(0, 18, 196, 26, 0, Math.PI, 2 * Math.PI);
+    ctx.fill();
+    for (let i = 0; i < 1400; i++) {
+        const x = rand(-1, 1), top = -25 * Math.sqrt(1 - x * x), up = Math.random();
+        ctx.fillStyle = `hsl(${rand(75, 115)} ${rand(30, 45)}% ${12 + 20 * up + rand(0, 6)}%)`;
+        ctx.fillRect(x * 192, 17 + top * up, rand(2, 5), rand(2, 4));
+    }
+    ctx.fillStyle = across(215);
+    ctx.beginPath();
+    ctx.roundRect(-212, 16, 424, 24, 6);
+    ctx.fill();
+}
+
+// How light each strip along the wood is, from one side to the other.
+function newBark() {
+    return Array.from({ length: 9 }, () => rand(-3, 3));
+}
+
+// One more piece of a branch, or of the trunk.
+function wood(branch) {
+    const { trunk, bark } = branch, part = branch.age / branch.life;
+    // Towards its heading, swinging from side to side.
+    const aim = branch.heading + branch.lean * branch.bend * Math.cos(part * Math.PI * 2 * branch.wave) * (1 - part * 0.4);
+    branch.angle += (aim - branch.angle) * 0.07 + rand(-0.05, 0.05);
+    // It thins out towards the tip; the trunk is wider where the roots begin.
+    const width = branch.width * ((1 - part) ** 0.8 * 0.88 + 0.12) * (trunk ? 1 + 0.9 * Math.exp(-branch.age / 7) : 1);
+    const x = branch.x + Math.cos(branch.angle) * STEP, y = branch.y + Math.sin(branch.angle) * STEP;
+    const side = [-Math.sin(branch.angle), Math.cos(branch.angle)];
+    const edge = [x, y, side[0] * width / 2, side[1] * width / 2];
+    const before = branch.edge || [branch.x, branch.y, edge[2], edge[3]];
+
+    // The branches grow behind what is already there; the trunk, in front.
+    ctx.globalCompositeOperation = trunk ? "source-over" : "destination-over";
+    bark.forEach((_, i) => {
+        bark[i] = Math.max(-7, Math.min(7, bark[i] + rand(-1.6, 1.6)));
+        const from = i / bark.length * 2 - 1, to = from + 2 / bark.length, center = (from + to) / 2;
+        // Lit from the top left.
+        const facing = -(side[0] * 0.75 + side[1] * 0.65) * center;
+        const light = 21 + 15 * facing - 7 * center * center + bark[i];
+        ctx.fillStyle = ctx.strokeStyle = `hsl(${24 + bark[i]} 32% ${Math.max(4, light)}%)`;
+        ctx.lineWidth = 0.8; // over the neighbors: no seams
+        ctx.beginPath();
+        for (const [[x, y, dx, dy], k] of [[before, from], [before, to], [edge, to], [edge, from]])
+            ctx.lineTo(x + dx * k, y + dy * k);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    });
+    ctx.globalCompositeOperation = "source-over";
+    Object.assign(branch, { x, y, edge });
+
+    if (part >= branch.next && part < 0.93) {
+        // A branch to each side in turn, the lower the longer and the flatter.
+        const { side } = branch;
+        branch.side = -side;
+        branch.next = part + (trunk ? rand(0.1, 0.16) : rand(0.25, 0.4));
+        const up = trunk ? rand(0.05, 0.3) + part * 0.45 : rand(0.3, 0.7);
+        const heading = side > 0 ? -up : Math.PI + up;
+        const life = trunk ? Math.round((1.25 - part) * rand(75, 105)) : Math.round(rand(14, 26));
+        growing.push({
+            grow: wood, x, y, heading, angle: trunk ? heading - side * 0.5 : heading,
+            lean: pick([-1, 1]), bend: rand(0.2, 0.45), wave: rand(0.7, 1.3), width: width * (trunk ? rand(0.42, 0.55) : 0.6),
+            age: 0, life, side: pick([-1, 1]), next: trunk ? rand(0.45, 0.6) : 2, due: 0, bark: newBark(),
+        });
+    }
+    if (++branch.age < branch.life) return true;
+    const size = trunk ? rand(105, 130) : Math.min(125, 45 + branch.life * rand(0.7, 0.95));
+    growing.push({ grow: leaf, x, y: y - size * 0.12, size, count: 0, total: Math.round(size * size * 0.065), due: 0 });
+    return false;
+}
+
+// One more leaf of a clump: a flat cloud, dark below and lighter on top.
+function leaf(clump) {
+    const part = clump.count / clump.total;
+    const angle = rand(0, 2 * Math.PI), far = Math.sqrt(Math.random()) * (1 + 0.12 * Math.sin(angle * 5 + clump.size));
+    const x = Math.cos(angle) * far;
+    let y = Math.sin(angle) * far;
+    if (y > 0) y *= 0.45; // flat below
+    // The first ones, all over; the last ones, on the lit side.
+    const height = Math.max(0, Math.min(1, 0.5 - y * 0.6 - x * 0.2 + rand(-0.18, 0.18)));
+    const light = height * (0.35 + 0.65 * part);
+    const [h, s, l] = foliage.from.map((from, i) => {
+        const to = foliage.to[i];
+        return from + (to - from) * light;
+    });
+    ctx.fillStyle = `hsl(${h + rand(-7, 7)} ${s}% ${l + rand(-3, 3)}%)`;
+    ctx.beginPath();
+    ctx.ellipse(clump.x + x * clump.size, clump.y + y * clump.size * 0.55 - part * 3, rand(5, 8.5), rand(2.5, 4.5),
+        rand(0, Math.PI), 0, 2 * Math.PI);
+    ctx.fill();
+    return ++clump.count < clump.total;
+}
+
+let last = 0;
+function frame(ms) {
+    const seconds = Math.min(0.1, last ? (ms - last) / 1000 : 0);
+    last = ms;
+    for (const part of [...growing]) {
+        part.due += seconds * SPEED * (part.grow === leaf ? LEAVES : part.trunk ? PACE * 0.6 : PACE * 0.5);
+        for (; part.due >= 1; part.due--)
+            if (!part.grow(part)) {
+                growing.splice(growing.indexOf(part), 1);
+                break;
+            }
+    }
+    if (!growing.length) {
+        waited += seconds;
+        if (waited > HOLD) canvas.style.opacity = text.style.opacity = Math.max(0, 1 - (waited - HOLD) / FADE);
+        if (waited > HOLD + FADE) plant();
+    }
+    requestAnimationFrame(frame);
+}
+
+addEventListener("resize", start);
+start();
+requestAnimationFrame(frame);
+</script>
+EOF
+
+# Shown by the "web" theme next to this one; the page gets the options.
+viewer=$(dirname "$(realpath "$0")")/web
+[ -x "$viewer" ] || viewer=/usr/share/waysaver/themes/web
+exec "$viewer" "$page" "message=$message" "background=$background" "speed=$speed"

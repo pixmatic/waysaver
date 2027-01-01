@@ -218,11 +218,11 @@ A bare name is looked up in `~/.config/waysaver/themes/`, then in `/etc/waysaver
 | `matrix` | The Matrix rain | `--color`, `--background` | VTE¹, cmatrix |
 | `matrix-live` | The Matrix rain over the live desktop | `--color` | VTE¹, cmatrix |
 | `marquee` | Your text in a big font, bouncing and changing color | `--font`, `--color`, `--background`, `--speed`, `--transparent`, text | VTE¹, figlet |
-| `clock` | A big clock, bouncing or still | `--still`, `--color`, `--background` | VTE¹, tty-clock |
+| `clock` | A big clock, bouncing or still | `--still`, `--color`, `--background`, `--speed` | WebKitGTK¹ |
 | `jumpclock` | A big clock jumping to a random spot | `--font`, `--color`, `--background`, seconds | VTE¹, figlet |
 | `aquarium` | An ASCII aquarium | `--background` | VTE¹, asciiquarium |
-| `pipes` | Pipes crawling across the screen, in 2D | `--count`, `--color`, `--background` | VTE¹, pipes.sh |
-| `bonsai` | A bonsai tree growing | `--message`, `--background` | VTE¹, cbonsai |
+| `pipes` | Pipes crawling across the screen, in 2D | `--count`, `--color`, `--background`, `--speed` | WebKitGTK¹ |
+| `bonsai` | A bonsai tree growing, a different one each time | `--message`, `--background`, `--speed` | WebKitGTK¹ |
 | `mandelbrot` | A deep zoom into the Mandelbrot set, to a different place each time | `--speed` | WebKitGTK¹ |
 | `life` | Conway's Game of Life | `--color`, `--background`, `--trail`, `--speed` | WebKitGTK¹ |
 | `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | WebKitGTK¹ |
@@ -300,7 +300,7 @@ And these, which also need WebKitGTK¹:
 
 ### Customizing a theme
 
-Everything after the theme's name is passed to it, so each theme takes its own options. Its first lines list them, with an example. Colors are names (`red`, `cyan`...) for terminal themes, `RRGGBB` for backgrounds, and any CSS color in web themes.
+Everything after the theme's name is passed to it, so each theme takes its own options. Its first lines list them, with an example. Colors are names (`red`, `cyan`...) for terminal themes, names or `RRGGBB` for `clock` and `pipes`, `RRGGBB` for backgrounds, and any CSS color in web themes.
 
 ```sh
 waysaver 300 matrix --color cyan --background 001018
@@ -399,7 +399,7 @@ exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$backgrou
 
 Tips learned from the examples:
 
-- **Terminal programs**: `exec` the `terminal` theme with the program (see `aquarium`). It starts it once the terminal has its final size, which some programs (cmatrix, tty-clock) never check again.
+- **Terminal programs**: `exec` the `terminal` theme with the program (see `aquarium`). It starts it once the terminal has its final size, which some programs (cmatrix) never check again.
 - **Over the live desktop**: `terminal --transparent` shows the desktop *live* underneath, with windows still updating (unlike X11 screensavers, which drew over a frozen screenshot). See `matrix-live`.
 - **Web pages**: write the page to a file and `exec` the `web` theme with its path and its options as `NAME=VALUE` (see `text3d`).
 - **mpv**: pass `--stop-screensaver=no` if you run it directly (the `video` theme doesn't need it). A playing mpv otherwise asks the compositor not to blank, which may wake the screen right away.
