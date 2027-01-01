@@ -15,7 +15,7 @@ THEME_USAGE="mandelbrot [--speed N]"
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-speed=1
+speed=${WAYSAVER_SPEED:-1}
 while (($#)); do
     case $1 in
         --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
@@ -24,7 +24,7 @@ while (($#)); do
 done
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/mandelbrot.html
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/mandelbrot-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 cat > "$page" <<'EOF'
 <!doctype html>
@@ -167,7 +167,7 @@ function adapt(ms) {
     if (count++ < 30) return;
     slow += ms;
     if (count % 30) return;
-    if (slow / 30 > 34 && scale > 0.25) {
+    if (slow / 30 > (window.slowFrame || 34) && scale > 0.25) {
         scale = Math.max(0.25, scale * 0.75);
         resize();
     }

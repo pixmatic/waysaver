@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs waysaver from this source tree: the binary, a systemd user service
 # (on systems with systemd), and the example themes, with the shaders and
-# classics they show. Build it first, as yourself, not with sudo (`make` does
+# classics they draw. Build it first, as yourself, not with sudo (`make` does
 # it, with the features in config.mk):
 #
 #   cargo build --release --all-features
@@ -160,7 +160,7 @@ if "$built" --help | grep -q '<theme'; then
             *) install_examples 755 "$themes" "$file" ;;
         esac
     done
-    # What the shaders and classics themes show, with their credits.
+    # What the shader and classic themes draw, with their credits.
     install_examples 644 "$shaders" examples/shaders/*
     install_examples 644 "$classics" examples/classics/*
 else
@@ -179,11 +179,33 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-# To change the idle time or the theme, run: systemctl --user edit waysaver
-# and add, between the comment lines it shows, e.g.:
+# To change anything here, run: systemctl --user edit waysaver
+# and write, between the two comments it shows, only what you want different:
 #   [Service]
+#   Environment=WAYSAVER_BRIGHTNESS=100
 #   ExecStart=
-#   ExecStart=$bin/waysaver -l info 600 matrix --color cyan
+#   ExecStart=$bin/waysaver 600 prococean --speed 0.5
+# (the empty ExecStart= is needed: it clears the one below). Then run:
+#   systemctl --user restart waysaver
+#
+# Settings for every theme; each one follows those that make sense for it.
+# An empty value (WAYSAVER_FPS=) is the same as not setting it: no limit.
+#
+# The most lines to draw, on the short side of the screen; the picture is
+# enlarged from there. Fewer are lighter on the GPU. E.g. 720, 1080, 2160.
+Environment=WAYSAVER_RESOLUTION=1080
+# The most frames per second. Fewer use less power. E.g. 30, 60.
+Environment=WAYSAVER_FPS=30
+# Brightness, in percent: 100 is the theme as it is.
+Environment=WAYSAVER_BRIGHTNESS=60
+# Speed of the animations: 0.5 is half, 2 is double.
+Environment=WAYSAVER_SPEED=1
+
+# What to run: waysaver [OPTIONS] SECONDS THEME [THEME'S OPTIONS]
+#   SECONDS  without activity until the screen is covered
+#   THEME    blank is a black screen; the others, if they are installed, are
+#            in $themes
+# For its options, run: $bin/waysaver --help
 ExecStart=$bin/waysaver 300$blank
 Restart=on-failure
 # 2 is a usage error (e.g. the theme wasn't found): retrying won't help.

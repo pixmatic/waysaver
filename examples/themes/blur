@@ -60,7 +60,7 @@ img { display: block; width: 100%; height: 100% }</style>
 <script>
 // Options come in the URL fragment: #image=...&blur=...&dim=...
 const opt = new URLSearchParams(location.hash.slice(1));
-const img = document.querySelector("img"), blur = opt.get("blur") * 0.4 / devicePixelRatio;
+const img = document.querySelector("img"), blur = opt.get("blur") * 0.4 / (window.realPixelRatio || devicePixelRatio);
 // A bit larger than the screen: the blur makes the edges fade.
 img.style.transform = `scale(${1 + 4 * blur / innerHeight})`;
 img.style.filter = `blur(${blur}px) brightness(${1 - opt.get("dim") / 100})`;

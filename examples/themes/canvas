@@ -1,83 +1,52 @@
 #!/usr/bin/env bash
-THEME_NAME="Classics"
-THEME_DESCRIPTION="Classic XScreenSaver hacks redrawn on a web page, one at random or by name."
-THEME_VERSION="1.0"
+THEME_NAME="Canvas"
+THEME_DESCRIPTION="A drawing in JavaScript, from a file."
+THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
-THEME_USAGE="classics [--speed N] [--color COLOR] [--background COLOR] [NAME|FILE.js|random]"
+THEME_USAGE="canvas FILE.js [--speed N] [--color COLOR] [--background COLOR]"
 
 # Options:
 #   --speed N           e.g. 0.5 (slower) or 2 (faster); default 1
-#   --color COLOR       a CSS color (red, #3cf...), used instead of each one's
-#                       own colors
-#   --background COLOR  a CSS color; hexadrop, which fills the screen, ignores it
-#   NAME                binaryring, fiberlamp, gravitywell, halftone, hexadrop,
-#                       hextrail, substrate, truchet, unknownpleasures,
-#                       vermiculate or xspirograph (a file of the classics
-#                       directory, without ".js"). Default "random": another
-#                       one each time
-#   FILE.js             any other one, by its path (with a "/")
+#   --color COLOR       a CSS color (red, #3cf...), instead of the drawing's own
+#   --background COLOR  a CSS color
 #
-# Example: waysaver 300 classics --color gold --background "#102030" xspirograph
+# Example: waysaver 300 canvas ~/drawings/rain.js --color gold
 #
-# They are looked up in ~/.config/waysaver/classics, in the "classics"
-# directory next to this theme's one, and in the system-wide ones. To write
-# yours, see README.md there. They run in a page (no libraries, no network),
-# written to the cache directory and shown by the "web" theme.
+# The classics from XScreenSaver (substrate, truchet, xspirograph...) run this
+# one with theirs, from the "classics" directory next to this theme's one. To
+# write yours, see README.md there. It runs in a page (no libraries, no
+# network), written to the cache directory and shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-speed=1 color= background=
+drawing=${1:-} speed=${WAYSAVER_SPEED:-1} color= background=
+[[ -n $drawing && $drawing != -* ]] || fail "the drawing's file is missing"
+[[ -f $drawing && -r $drawing ]] || fail "can't read $drawing"
+shift
 while (($#)); do
     case $1 in
         --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         --color) color=${2:-}; shift 2 || fail "--color needs a value" ;;
         --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
-        --) shift; break ;;
-        -*) fail "unknown option: $1" ;;
-        *) break ;;
+        *) fail "unknown option: $1" ;;
     esac
 done
-(($# <= 1)) || fail "only one classic can be given"
-want=${1:-random}
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-# Every classic available, by name. The first directory that has it wins.
-declare -A classics
-dirs=("${XDG_CONFIG_HOME:-$HOME/.config}/waysaver/classics" "$(dirname "$(realpath "$0")")/../classics")
-IFS=: read -ra data <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-for dir in "${dirs[@]}" "${data[@]/%//waysaver/classics}"; do
-    for file in "$dir"/*.js; do
-        name=${file##*/} name=${name%.js}
-        [[ -r $file && -z ${classics[$name]:-} ]] && classics[$name]=$file
-    done
-done
-
-if [[ $want == */* ]]; then
-    classic=$want
-    [[ -f $classic && -r $classic ]] || fail "can't read $classic"
-else
-    ((${#classics[@]})) || fail "no classics found; copy examples/classics to ${dirs[0]}"
-    names=("${!classics[@]}")
-    [[ $want == random ]] && want=${names[RANDOM % ${#names[@]}]}
-    classic=${classics[$want]:-}
-    [[ -n $classic ]] || fail "unknown classic: $want (available: $(printf '%s\n' "${names[@]}" | sort | paste -sd ' '))"
-fi
-echo "classic: $classic" # shown in waysaver's debug log
-
-# One page per monitor: each may be showing a different classic. The code goes
-# inside it, since a file:// page can't read other files.
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/classics-${WAYSAVER_OUTPUT:-screen}.html
+# One page per monitor, as all of them start at once. The code goes inside
+# it, since a file:// page can't read other files.
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/canvas-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 {
 cat <<'EOF'
 <!doctype html>
 <meta charset="utf-8">
-<title>classics</title>
+<title>canvas</title>
 <style>html, body { margin: 0; height: 100%; background: #000; color: #888; overflow: hidden; cursor: none }
 canvas { display: block; width: 100%; height: 100% } pre { padding: 2em }</style>
 <canvas></canvas>
 <script>
-// Something failed, e.g. in a classic of your own: say why, on the screen.
+// Something failed, e.g. in a drawing of your own: say why, on the screen.
 addEventListener("error", (event) => {
     const pre = document.createElement("pre");
     pre.textContent = event.message;
@@ -86,7 +55,7 @@ addEventListener("error", (event) => {
 </script>
 <script>
 EOF
-cat "$classic"
+cat "$drawing"
 cat <<'EOF'
 </script>
 <script>
@@ -94,7 +63,7 @@ cat <<'EOF'
 const opt = new URLSearchParams(location.hash.slice(1));
 const SPEED = parseFloat(opt.get("speed")) || 1;
 
-// What the classics draw with, besides the canvas (see README.md).
+// What the drawings use, besides the canvas (see README.md).
 const tools = {
     // A random number from 0 to n, a random integer below n, one of a list.
     rand: (n) => Math.random() * n,
@@ -137,7 +106,7 @@ const tools = {
         };
     },
 
-    // The screen as numbers, for the classics that blend single pixels: much
+    // The screen as numbers, for the drawings that blend single pixels: much
     // faster than drawing them on the canvas, and without rounding to 8 bits,
     // which would stop the faintest strokes from adding up.
     pixels(ctx, background) {
@@ -162,7 +131,7 @@ const canvas = document.querySelector("canvas");
 let frame; // draws what happens in some seconds; returned by start()
 
 function restart() {
-    // The size in pixels, unless the classic asks for fewer: `resolution` is
+    // The size in pixels, unless the drawing asks for fewer: `resolution` is
     // the most it wants on the short side, and the page stretches the rest.
     let ratio = devicePixelRatio;
     if (start.resolution) ratio = Math.min(ratio, start.resolution / Math.min(innerWidth, innerHeight));

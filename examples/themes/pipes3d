@@ -21,7 +21,9 @@ THEME_USAGE="pipes3d [--speed N] [--pipes N] [--size N] [--background RRGGBB]"
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-speed=15 pipes=16 size=12 background=000000
+pipes=16 size=12 background=000000
+# 15, times the speed set for every theme, if any.
+speed=$(awk -v s="${WAYSAVER_SPEED:-1}" 'BEGIN { n = int(15 * s + 0.5); print (n < 1 ? 1 : n > 120 ? 120 : n) }')
 while (($#)); do
     case $1 in
         --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
@@ -38,7 +40,7 @@ within "$pipes" 1 100 || fail "--pipes must be 1-100"
 within "$size" 4 30 || fail "--size must be 4-30"
 [[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 0a1020"
 
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/pipes3d.html
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/pipes3d-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 cat > "$page" <<'EOF'
 <!doctype html>

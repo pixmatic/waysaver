@@ -20,7 +20,7 @@ THEME_USAGE="text3d [--font FONT] [--color COLOR] [--background COLOR] [--speed 
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-font=Impact color=cycle background=black speed=1
+font=Impact color=cycle background=black speed=${WAYSAVER_SPEED:-1}
 while (($#)); do
     case $1 in
         --font) font=${2:-}; shift 2 || fail "--font needs a value" ;;
@@ -35,7 +35,7 @@ done
 text=${*:-waysaver}
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/text3d.html
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/text3d-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 cat > "$page" <<'EOF'
 <!doctype html>

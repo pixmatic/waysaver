@@ -26,7 +26,7 @@ THEME_USAGE="matrix3d [--mode MODE] [--color COLOR] [--background COLOR] [--spee
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-mode=matrix color="#00e84a" background=black speed=1 density=1 clock=0 knock=0
+mode=matrix color="#00e84a" background=black speed=${WAYSAVER_SPEED:-1} density=1 clock=0 knock=0
 while (($#)); do
     case $1 in
         --mode) mode=${2:-}; shift 2 || fail "--mode needs a value" ;;
@@ -43,7 +43,7 @@ done
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 [[ $density =~ ^(0?\.[1-9][0-9]*|[1-4](\.[0-9]+)?|5(\.0+)?)$ ]] || fail "--density must be a number from 0.1 to 5"
 
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/matrix3d.html
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/matrix3d-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 cat > "$page" <<'EOF'
 <!doctype html>

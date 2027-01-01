@@ -3,12 +3,13 @@ THEME_NAME="Game of Life"
 THEME_DESCRIPTION="Conway's Game of Life, all over the screen and never at rest."
 THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
-THEME_USAGE="life [--color RRGGBB] [--background RRGGBB] [--trail N]"
+THEME_USAGE="life [--color RRGGBB] [--background RRGGBB] [--trail N] [--speed N]"
 
 # Options:
 #   --color RRGGBB        color of the living cells; default 00ff00 (green)
 #   --background RRGGBB   background color; default 000000 (black)
 #   --trail N             seconds that dead cells take to fade, 0-10; default 0
+#   --speed N             e.g. 0.5 (slower) or 2 (faster); default 1
 #
 # Example: waysaver 300 life --color ff8800 --background 100800 --trail 1
 #
@@ -17,20 +18,22 @@ THEME_USAGE="life [--color RRGGBB] [--background RRGGBB] [--trail N]"
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-color=00ff00 background=000000 trail=0
+color=00ff00 background=000000 trail=0 speed=${WAYSAVER_SPEED:-1}
 while (($#)); do
     case $1 in
         --color) color=${2:-}; shift 2 || fail "--color needs a value" ;;
         --background) background=${2:-}; shift 2 || fail "--background needs a value" ;;
         --trail) trail=${2:-}; shift 2 || fail "--trail needs a value" ;;
+        --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         *) fail "unknown option: $1" ;;
     esac
 done
 [[ $color =~ ^[0-9a-fA-F]{6}$ ]] || fail "--color must be RRGGBB, e.g. ff8800"
 [[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 101828"
 [[ $trail =~ ^([0-9](\.[0-9]+)?|10)$ ]] || fail "--trail must be 0-10"
+[[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/life.html
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/life-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 cat > "$page" <<'EOF'
 <!doctype html>
@@ -40,10 +43,10 @@ cat > "$page" <<'EOF'
 canvas { display: block; width: 100%; height: 100% }</style>
 <canvas></canvas>
 <script>
-// Options come in the URL fragment: #color=...&background=...&trail=...
+// Options come in the URL fragment: #color=...&background=...&trail=...&speed=...
 const opt = new URLSearchParams(location.hash.slice(1));
 const ROWS = 360;         // cells from top to bottom, more or less
-const PER_SECOND = 20;    // generations
+const PER_SECOND = 20 * (parseFloat(opt.get("speed")) || 1); // generations
 const TRAIL = Math.round(opt.get("trail") * PER_SECOND); // generations it fades for
 const OLD = Math.max(24, TRAIL); // age at which a dead cell stops counting
 const SPRINKLE = 0.12;    // seconds between handfuls of new cells
@@ -68,8 +71,11 @@ const small = document.createElement("canvas"), smallCtx = small.getContext("2d"
 let size, columns, rows, cells, next, image, pixels;
 
 function start() {
-    canvas.width = Math.round(innerWidth * devicePixelRatio);
-    canvas.height = Math.round(innerHeight * devicePixelRatio);
+    // At the full resolution always, even if $WAYSAVER_RESOLUTION sets less: it
+    // costs little, and the squares would be blurred.
+    const ratio = window.realPixelRatio || devicePixelRatio;
+    canvas.width = Math.round(innerWidth * ratio);
+    canvas.height = Math.round(innerHeight * ratio);
     ctx.imageSmoothingEnabled = false; // resizing the canvas resets it
     size = Math.max(1, Math.round(canvas.height / ROWS));
     small.width = columns = Math.max(3, Math.ceil(canvas.width / size));
@@ -145,4 +151,4 @@ requestAnimationFrame(frame);
 EOF
 
 # Shown by the "web" theme next to this one; the page gets the options.
-exec "$(dirname "$(realpath "$0")")/web" "$page" "color=$color" "background=$background" "trail=$trail"
+exec "$(dirname "$(realpath "$0")")/web" "$page" "color=$color" "background=$background" "trail=$trail" "speed=$speed"

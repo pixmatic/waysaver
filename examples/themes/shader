@@ -1,82 +1,55 @@
 #!/usr/bin/env bash
-THEME_NAME="Shaders"
-THEME_DESCRIPTION="28 GLSL shaders (oceans, stars, fire, neon...), one at random or by name."
-THEME_VERSION="1.1"
+THEME_NAME="Shader"
+THEME_DESCRIPTION="A GLSL shader from a file."
+THEME_VERSION="2.0"
 THEME_REQUIRES="python3 gi webkitgtk-6.0"
-THEME_USAGE="shaders [--speed N] [--scale N|auto] [NAME|FILE.frag|random]"
+THEME_USAGE="shader FILE.frag [--speed N] [--scale N|auto]"
 
 # Options:
 #   --speed N    animation speed, e.g. 0.5 (slower) or 2 (faster); default 1
 #   --scale N    internal resolution, from 0.1 to 1 (the full one). Lower is
 #                lighter on the GPU. Default "auto": starts at 1 and goes down
 #                while the animation isn't smooth
-#   NAME         a shader of the shaders directory, without ".frag"; a wrong
-#                name lists them all. Default "random": another one each time
-#   FILE.frag    any other shader, by its path (with a "/")
 #
-# Example: waysaver 300 shaders --speed 0.5 prococean
+# Example: waysaver 300 shader ~/shaders/tunnel.frag --speed 0.5
 #
-# The shaders are looked up in ~/.config/waysaver/shaders, in the "shaders"
-# directory next to this theme's one, and in the system-wide ones. Put yours
-# there too: code from the "Image" tab of shadertoy.com works as is, if it
-# doesn't use textures or sound. So do most files made for glslViewer or The
-# Book of Shaders, with a main() and uniforms like u_time. Two marker lines, on their own, split a file:
+# Code from the "Image" tab of shadertoy.com works as is, if it doesn't use
+# textures or sound. So do most files made for glslViewer or The Book of
+# Shaders, with a main() and uniforms like u_time. Two marker lines, on their
+# own, split a file:
 #   //! buffer    what follows is "Buffer A", which the image reads as iChannel0
 #   //! variant   what follows is another version; one is picked at random
 #
-# They run in a WebGL page (no libraries, no network), written to the cache
-# directory and shown by the "web" theme. See README.md in the shaders
-# directory for their authors and licenses.
+# The themes with a shader (prococean, starnest, plasma...) run this one with
+# theirs, from the "shaders" directory next to this theme's one. It is drawn in
+# a WebGL page (no libraries, no network), written to the cache directory and
+# shown by the "web" theme.
 
 fail() { echo "$0: $*" >&2; exit 2; }
 
-speed=1 scale=auto
+shader=${1:-} speed=${WAYSAVER_SPEED:-1} scale=auto
+[[ -n $shader && $shader != -* ]] || fail "the shader's file is missing"
+[[ -f $shader && -r $shader ]] || fail "can't read $shader"
+shift
 while (($#)); do
     case $1 in
         --speed) speed=${2:-}; shift 2 || fail "--speed needs a value" ;;
         --scale) scale=${2:-}; shift 2 || fail "--scale needs a value" ;;
-        --) shift; break ;;
-        -*) fail "unknown option: $1" ;;
-        *) break ;;
+        *) fail "unknown option: $1" ;;
     esac
 done
-(($# <= 1)) || fail "only one shader can be given"
-want=${1:-random}
 [[ $speed =~ ^[0-9]+(\.[0-9]+)?$ ]] || fail "--speed must be a number"
 [[ $scale =~ ^(auto|0?\.[1-9][0-9]*|1(\.0+)?)$ ]] || fail "--scale must be auto or a number from 0.1 to 1"
 
-# Every shader available, by name. The first directory that has it wins.
-declare -A shaders
-dirs=("${XDG_CONFIG_HOME:-$HOME/.config}/waysaver/shaders" "$(dirname "$(realpath "$0")")/../shaders")
-IFS=: read -ra data <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-for dir in "${dirs[@]}" "${data[@]/%//waysaver/shaders}"; do
-    for file in "$dir"/*.frag; do
-        name=${file##*/} name=${name%.frag}
-        [[ -r $file && -z ${shaders[$name]:-} ]] && shaders[$name]=$file
-    done
-done
-
-if [[ $want == */* ]]; then
-    shader=$want
-    [[ -f $shader && -r $shader ]] || fail "can't read $shader"
-else
-    ((${#shaders[@]})) || fail "no shaders found; copy examples/shaders to ${dirs[0]}"
-    names=("${!shaders[@]}")
-    [[ $want == random ]] && want=${names[RANDOM % ${#names[@]}]}
-    shader=${shaders[$want]:-}
-    [[ -n $shader ]] || fail "unknown shader: $want (available: $(printf '%s\n' "${names[@]}" | sort | paste -sd ' '))"
-fi
-echo "shader: $shader" # shown in waysaver's debug log
-
-# One page per monitor: each may be showing a different shader. The shader
-# goes inside it, since a file:// page can't read other files.
-page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/shaders-${WAYSAVER_OUTPUT:-screen}.html
+# One page per monitor, as all of them start at once. The shader goes inside
+# it, since a file:// page can't read other files.
+page=${XDG_CACHE_HOME:-$HOME/.cache}/waysaver/pages/shader-${WAYSAVER_OUTPUT:-screen}.html
 mkdir -p "${page%/*}"
 {
 cat <<'EOF'
 <!doctype html>
 <meta charset="utf-8">
-<title>shaders</title>
+<title>shader</title>
 <style>html, body { margin: 0; height: 100%; background: #000; color: #888; overflow: hidden; cursor: none }
 canvas { display: block; width: 100%; height: 100% } pre { padding: 2em }</style>
 <canvas></canvas>
@@ -229,7 +202,7 @@ function adapt(count, ms) {
     if (count < 30) return;
     slow += ms;
     if (count % 30 !== 29) return;
-    if (slow / 30 > 34 && scale > 0.25) {
+    if (slow / 30 > (window.slowFrame || 34) && scale > 0.25) {
         scale = Math.max(0.25, scale * 0.75);
         resize();
     }

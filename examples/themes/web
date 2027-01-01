@@ -13,7 +13,7 @@ THEME_USAGE="web [URL|FILE [NAME=VALUE...]]"
 #
 # Just WebKitGTK, the web engine distributions package as a
 # library. Nothing is kept between runs: no cookies, no cache, no history.
-# The other themes made of web pages (text3d, maze3d, shaders...) run this one
+# The other themes made of web pages (text3d, maze3d, shader...) run this one
 # to show theirs, so it must be in the same directory, with overlay.py.
 
 import pathlib
@@ -21,13 +21,44 @@ import sys
 import urllib.parse
 
 sys.dont_write_bytecode = True  # no __pycache__ among the themes
-from overlay import NAME, color, fail, gi, show
+from overlay import NAME, color, fail, gi, setting, show
 
 try:
     gi.require_version("WebKit", "6.0")
     from gi.repository import WebKit
 except (ImportError, ValueError) as error:
     sys.exit(f"{NAME}: WebKitGTK 6.0 is required, e.g. the webkitgtk-6.0 package ({error})")
+
+
+# Applies $WAYSAVER_RESOLUTION and $WAYSAVER_FPS to any page, before its own
+# scripts run. Pages draw with as many pixels as devicePixelRatio says, in the
+# calls that requestAnimationFrame makes: so those are what it changes. For our
+# own themes it leaves the real ratio in `realPixelRatio`, and in `slowFrame`
+# the milliseconds from which a frame is too slow for the chosen rate.
+LIMITS = """(() => {
+    const lines = %s, fps = %s;
+    const real = devicePixelRatio; // it doesn't change: the page has one monitor
+    window.realPixelRatio = real;
+    if (lines) Object.defineProperty(window, "devicePixelRatio", {
+        get: () => Math.min(real, lines / Math.max(1, Math.min(innerWidth, innerHeight))),
+    });
+    if (!fps) return;
+    window.slowFrame = Math.max(34, 1400 / fps);
+    const request = window.requestAnimationFrame.bind(window), every = 1000 / fps;
+    let waiting = new Map(), last = 0, next = 0, asked = false;
+    const ask = () => { if (!asked) { asked = true; request(tick); } };
+    function tick(now) {
+        asked = false;
+        // Half a refresh early is on time: they never match exactly.
+        if (now < next - 4) return ask();
+        next = now - next > every ? now + every : next + every;
+        const calls = waiting;
+        waiting = new Map();
+        for (const call of calls.values()) call(now);
+    }
+    window.requestAnimationFrame = (call) => { waiting.set(++last, call); ask(); return last; };
+    window.cancelAnimationFrame = (id) => { waiting.delete(id); };
+})();"""
 
 
 def usage(message):
@@ -60,8 +91,18 @@ def main():
         hardware_acceleration_policy=WebKit.HardwareAccelerationPolicy.ALWAYS,
         media_playback_requires_user_gesture=False,
     )
+    lines, fps = setting("RESOLUTION", 100, 10000), setting("FPS", 1, 1000)
+    content = WebKit.UserContentManager()
+    content.add_script(WebKit.UserScript.new(
+        LIMITS % (lines or 0, fps or 0), WebKit.UserContentInjectedFrames.ALL_FRAMES,
+        WebKit.UserScriptInjectionTime.START, None, None))
+    if fps and fps > 60:  # WebKit's own limit
+        features = WebKit.Settings.get_all_features()
+        for feature in (features.get(i) for i in range(features.get_length())):
+            if feature.get_identifier() == "PreferPageRenderingUpdatesNear60FPS":
+                settings.set_feature_enabled(feature, False)
     view = WebKit.WebView(
-        network_session=WebKit.NetworkSession.new_ephemeral(), settings=settings, is_muted=True)
+        user_content_manager=content, network_session=WebKit.NetworkSession.new_ephemeral(), settings=settings, is_muted=True)
     view.set_background_color(color("black"))  # rather than white, while it loads
     view.connect("load-failed", lambda _view, _event, uri, error: fail(f"{uri}: {error.message}"))
     view.connect("web-process-terminated", lambda _view, _reason: fail("the web engine crashed"))

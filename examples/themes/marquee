@@ -24,7 +24,9 @@ done
 fail() { echo "$0: $*" >&2; exit 2; }
 
 args=("$@")
-font=big color=cycle background=000000 speed=12 transparent=
+font=big color=cycle background=000000 transparent=
+# 12, times the speed set for every theme, if any.
+speed=$(awk -v s="${WAYSAVER_SPEED:-1}" 'BEGIN { n = int(12 * s + 0.5); print (n < 1 ? 1 : n > 60 ? 60 : n) }')
 while (($#)); do
     case $1 in
         --font) font=${2:-}; shift 2 || fail "--font needs a value" ;;

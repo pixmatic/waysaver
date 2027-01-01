@@ -121,10 +121,12 @@ run maze3d            "$WEBKIT"     maze3d       --size 6 --speed 1.5 --color 30
 run matrix3d          "$WEBKIT"     matrix3d     --color "#3cf" --mode hex --clock
 run pipes3d           "$WEBKIT"     pipes3d      --speed 30 --background 0a1020
 run shadertoy         "$WEBKIT"     shadertoy
-run shaders           "$WEBKIT"     shaders      --speed 0.5 prococean
-run shaders-random    "$WEBKIT"     shaders
-run classics          "$WEBKIT"     classics     --color gold --background "#102030" xspirograph
-run classics-random   "$WEBKIT"     classics
+run shader            "$WEBKIT"     shader       "$THEMES/../shaders/plasma.frag" --speed 2
+run canvas            "$WEBKIT"     canvas       "$THEMES/../classics/truchet.js" --color gold
+run prococean         "$WEBKIT"     prococean    --speed 0.5
+run starnest          "$WEBKIT"     starnest
+run xspirograph       "$WEBKIT"     xspirograph  --color gold --background "#102030"
+run substrate         "$WEBKIT"     substrate
 
 # Web pages
 run web               "$WEBKIT"     web

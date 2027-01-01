@@ -1,0 +1,21 @@
+#!/bin/sh
+THEME_NAME="Alien beacon"
+THEME_DESCRIPTION="A flight through the canyons of a planet at dusk."
+THEME_VERSION="1.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="alienbeacon [--speed N] [--scale N|auto]"
+
+# Options:
+#   --speed N   animation speed, e.g. 0.5 (slower) or 2 (faster); default 1
+#   --scale N   internal resolution, from 0.1 to 1; default "auto": the full one,
+#               or less if the animation isn't smooth
+#
+# Example: waysaver 300 alienbeacon --speed 0.5
+#
+# The shader is "Alien Beacon", by otaviogood:
+# https://www.shadertoy.com/view/ld2SzK
+# It keeps its own license, CC0 1.0: see README.md in the "shaders" directory.
+
+# Drawn by the "shader" theme next to this one.
+here=$(dirname "$(realpath "$0")")
+exec "$here/shader" "$here/../shaders/alienbeacon.frag" "$@"

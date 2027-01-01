@@ -1,0 +1,21 @@
+#!/bin/sh
+THEME_NAME="Protophore"
+THEME_DESCRIPTION="A machine made of spheres that open into more spheres."
+THEME_VERSION="1.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="protophore [--speed N] [--scale N|auto]"
+
+# Options:
+#   --speed N   animation speed, e.g. 0.5 (slower) or 2 (faster); default 1
+#   --scale N   internal resolution, from 0.1 to 1; default "auto": the full one,
+#               or less if the animation isn't smooth
+#
+# Example: waysaver 300 protophore --speed 0.5
+#
+# The shader is "Protophore", by otaviogood:
+# https://www.shadertoy.com/view/XljGDz
+# It keeps its own license, CC0 1.0: see README.md in the "shaders" directory.
+
+# Drawn by the "shader" theme next to this one.
+here=$(dirname "$(realpath "$0")")
+exec "$here/shader" "$here/../shaders/protophore.frag" "$@"

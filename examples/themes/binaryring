@@ -1,0 +1,20 @@
+#!/bin/sh
+THEME_NAME="Binary ring"
+THEME_DESCRIPTION="Thousands of particles leaving a ring, eaten away and drawn again."
+THEME_VERSION="1.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="binaryring [--speed N] [--color COLOR] [--background COLOR]"
+
+# Options:
+#   --speed N           e.g. 0.5 (slower) or 2 (faster); default 1
+#   --color COLOR       a CSS color (red, #3cf...), instead of its own colors
+#   --background COLOR  a CSS color
+#
+# Example: waysaver 300 binaryring --color gold --background "#102030"
+#
+# A port of the XScreenSaver hack of the same name, by J. Tarbell, Emilio Del Tessandoro.
+# Their notice is in binaryring.js, in the "classics" directory.
+
+# Drawn by the "canvas" theme next to this one.
+here=$(dirname "$(realpath "$0")")
+exec "$here/canvas" "$here/../classics/binaryring.js" "$@"

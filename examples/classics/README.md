@@ -1,10 +1,10 @@
 # Classics
 
-What the [`classics`](../themes/classics) theme shows: classic hacks from [XScreenSaver](https://www.jwz.org/xscreensaver/) (version 6.17), ported from C to JavaScript.
+The drawings of the themes with these names: classic hacks from [XScreenSaver](https://www.jwz.org/xscreensaver/) (version 6.17), ported from C to JavaScript.
 
 ```sh
-waysaver 300 classics                 # another one each time
-waysaver 300 classics xspirograph     # by name
+waysaver 300 xspirograph
+waysaver 300 substrate --color gold --background "#102030"
 ```
 
 | Name | What it draws | Original by |
@@ -25,7 +25,7 @@ Each file starts with the original's copyright and permission notice, which also
 
 ## Writing one
 
-A file `NAME.js` in `~/.config/waysaver/classics/` defines `start(screen)`. It gets the canvas and returns a function that draws what happens in some seconds; that one is called for every frame. `start` is called again if the window changes size.
+Write a file that defines `start(screen)` and show it with the [`canvas`](../themes/canvas) theme: `waysaver 300 canvas ~/mine.js`. `start` gets the canvas and returns a function that draws what happens in some seconds; that one is called for every frame. `start` is called again if the window changes size.
 
 ```js
 function start({ ctx, width, height, color, rand }) {

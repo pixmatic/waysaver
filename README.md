@@ -75,7 +75,7 @@ make install                  # or: scripts/install.sh
 | Binary | `/usr/local/bin/waysaver` | `~/.local/bin/waysaver` |
 | systemd user service | `/usr/local/lib/systemd/user/waysaver.service` | `~/.config/systemd/user/waysaver.service` |
 | Example themes | `/usr/local/share/waysaver/themes/` | `~/.config/waysaver/themes/` (your edited copies are kept) |
-| What the `shaders` and `classics` themes show | `/usr/local/share/waysaver/shaders/`, `classics/` | `~/.config/waysaver/shaders/`, `classics/` (likewise) |
+| What the shader and classic themes draw | `/usr/local/share/waysaver/shaders/`, `classics/` | `~/.config/waysaver/shaders/`, `classics/` (likewise) |
 | Enabled | for every user, by the script: `systemctl --global enable waysaver` | by you: `systemctl --user enable --now waysaver` |
 
 The service is a **user** service in both cases: a screensaver must run inside each user's graphical session, which a system service can't reach.
@@ -95,10 +95,11 @@ The service is a **user** service in both cases: a screensaver must run inside e
 
 Notes:
 
-- By default it runs `waysaver 300 blank`: black after 5 minutes. To change the idle time, the theme or the options, run `systemctl --user edit waysaver` and override `ExecStart`:
+- By default it runs `waysaver 300 blank`: black after 5 minutes. To change the idle time, the theme or the [settings for every theme](#settings-for-every-theme), run `systemctl --user edit waysaver` and write only what you want different (the empty `ExecStart=` is needed, to clear the original):
 
   ```ini
   [Service]
+  Environment=WAYSAVER_BRIGHTNESS=100
   ExecStart=
   ExecStart=/usr/local/bin/waysaver --max-restarts 5 600 matrix --color cyan
   ```
@@ -177,7 +178,7 @@ This repository ships ready-made themes in [`examples/themes/`](examples/themes)
 ```sh
 mkdir -p ~/.config/waysaver/themes
 cp examples/themes/* ~/.config/waysaver/themes/
-cp -r examples/shaders examples/classics ~/.config/waysaver/    # for the themes with those names
+cp -r examples/shaders examples/classics ~/.config/waysaver/    # what some of them draw
 
 waysaver 300 matrix
 ```
@@ -195,20 +196,77 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `pipes` | Pipes crawling across the screen, in 2D | `--count`, `--color`, `--background` | VTE¹, pipes.sh |
 | `bonsai` | A bonsai tree growing | `--message`, `--background` | VTE¹, cbonsai |
 | `mandelbrot` | A deep zoom into the Mandelbrot set, to a different place each time | `--speed` | WebKitGTK¹ |
-| `life` | Conway's Game of Life | `--color`, `--background`, `--trail` | WebKitGTK¹ |
+| `life` | Conway's Game of Life | `--color`, `--background`, `--trail`, `--speed` | WebKitGTK¹ |
 | `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | WebKitGTK¹ |
 | `maze3d` | A walk through a random 3D maze, sometimes upside down | `--size`, `--speed`, `--color`, `--acid` | WebKitGTK¹ |
 | `matrix3d` | The Matrix rain in 3D | `--mode`, `--color`, `--background`, `--speed`, `--density`, `--clock`, `--knock` | WebKitGTK¹ |
 | `pipes3d` | 3D pipes growing until they fill the screen, with valves and gauges | `--speed`, `--pipes`, `--size`, `--background` | WebKitGTK¹ |
 | `shadertoy` | A shader from shadertoy.com (needs Internet) | shader id | WebKitGTK¹ |
-| `shaders` | 28 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | WebKitGTK¹ |
-| `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | WebKitGTK¹ |
+| `shader` | A GLSL shader of yours | `.frag` file, `--speed`, `--scale` | WebKitGTK¹ |
+| `canvas` | A drawing of yours in JavaScript ([how](examples/classics/README.md#writing-one)) | `.js` file, `--speed`, `--color`, `--background` | WebKitGTK¹ |
 | `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | libmpv¹ |
 | `terminal` | Any terminal program, e.g. `terminal --lines 30 cmatrix -b` | `--background`, `--transparent`, `--lines`, program | VTE¹ |
 | `web` | Any web page, e.g. your own HTML5 screensaver | URL or file, options for the page | WebKitGTK¹ |
 | `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, WebKitGTK¹ |
 
-¹ Libraries, used from Python through PyGObject. They are drawn as an overlay, like the black screen, with `gtk4-layer-shell`; without it, as a fullscreen window, which some compositors open in another workspace. On Arch: `python-gobject`, `python-cairo`, `gtk4-layer-shell`, and `webkitgtk-6.0`, `vte4` or `mpv`. These themes need the `web` and `terminal` ones and the `overlay.py` module, so keep them in the same directory. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
+And these, which also need WebKitGTK¹:
+
+<details>
+<summary><b>28 shaders</b>, with <code>--speed</code> and <code>--scale</code> (<a href="examples/shaders/README.md">credits</a>)</summary>
+
+| Theme | Shows |
+|---|---|
+| `alienbeacon` | A flight through the canyons of a planet at dusk. |
+| `batteredplanet` | The cratered ground of a planet, under its suns and a ringed neighbor. |
+| `bestill` | A light over a strange sea, in one of six versions. |
+| `darktransit` | A flight among caves of glowing mesh. |
+| `downfall` | A column of smoke, in black and white. |
+| `driftclouds` | Clouds passing by in a blue sky. |
+| `elementalring` | A twisted ring, turning and changing. |
+| `fluxcore` | A dive into an endless machine. |
+| `gimbalharmonics` | Rings inside rings, each turning its own way. |
+| `goldenapollian` | A golden fractal of gears and circles. |
+| `hexplasma` | Plasma flowing around a hexagon. |
+| `logarithmiccircles` | An endless spiral of black and white circles. |
+| `neongravity` | A neon grid sinking into a gravity well. |
+| `neontriangulator` | Neon triangles, one inside another. |
+| `noxfire` | A tunnel of fire. |
+| `plasma` | Soft colors melting into each other, like the demos of the 90s. |
+| `prococean` | The waves of an open sea, under the sun. |
+| `protophore` | A machine made of spheres that open into more spheres. |
+| `rigrekt` | A flooded corridor in the mist. |
+| `skyline` | A flight over a city of skyscrapers. Heavy on the GPU. |
+| `stardome` | The night sky turning, with its galaxy and its grid. |
+| `starnest` | A flight through clouds of stars. |
+| `stripeytorus` | Black and white stripes, from inside a torus. |
+| `topologica` | Nets of blue light folding over themselves. |
+| `trainmandala` | A mandala of colored glass. |
+| `trizm` | Blocks of metal and colored light. |
+| `truchetzoom` | Ribbons that never end, closer and closer. |
+| `universeball` | A glass ball with a universe inside. |
+
+</details>
+
+<details>
+<summary><b>11 classics from XScreenSaver</b>, with <code>--speed</code>, <code>--color</code> and <code>--background</code> (<a href="examples/classics/README.md">credits</a>)</summary>
+
+| Theme | Shows |
+|---|---|
+| `binaryring` | Thousands of particles leaving a ring, eaten away and drawn again. |
+| `fiberlamp` | A fiber optic lamp that sways when something knocks it. |
+| `gravitywell` | Stars bending a sheet of space as they cross it. |
+| `halftone` | The gravity of moving points, as a halftone print. |
+| `hexadrop` | A grid of hexagons, triangles, squares or octagons that keep dropping out. |
+| `hextrail` | Trails growing over a honeycomb. |
+| `substrate` | Lines that grow like cracks, with watercolor-like sand between them. |
+| `truchet` | Mazes of arcs or diagonals, made of tiles turned at random. |
+| `unknownpleasures` | The pulses of a pulsar, as on the cover of the Joy Division album. |
+| `vermiculate` | Worms that leave trails and chase each other. |
+| `xspirograph` | Figures of a toy spirograph. |
+
+</details>
+
+¹ Libraries, used from Python through PyGObject. They are drawn as an overlay, like the black screen, with `gtk4-layer-shell`; without it, as a fullscreen window, which some compositors open in another workspace. On Arch: `python-gobject`, `python-cairo`, `gtk4-layer-shell`, and `webkitgtk-6.0`, `vte4` or `mpv`. These themes need the `web`, `terminal`, `shader` and `canvas` ones and the `overlay.py` module, so keep them in the same directory. The web ones but `web` and `shadertoy` are plain HTML and JavaScript, with no libraries and no network access.
 ² On Wayland only the compositor sees other windows, so a *live* blur is impossible. `blur` takes a snapshot with `grim`, which needs the wlr-screencopy protocol (labwc, Sway, Hyprland, river, niri...; not KDE).
 
 ### Customizing a theme
@@ -225,13 +283,30 @@ waysaver 300 text3d --font "DejaVu Serif" --color gold --background "#102030" He
 waysaver 300 maze3d --size 20 --speed 0.7 --color 30
 waysaver 300 matrix3d --color "#3cf" --mode hex --clock
 waysaver 300 pipes3d --speed 30 --pipes 20
-waysaver 300 shaders --speed 0.5 prococean
-waysaver 300 classics --color gold --background "#102030" xspirograph
+waysaver 300 prococean --speed 0.5
+waysaver 300 xspirograph --color gold --background "#102030"
 waysaver 300 video --image-time 30 ~/Pictures/wallpapers ~/Videos/nature
 waysaver 300 blur --dim 40 70
 ```
 
 Mistakes, such as an unknown color, are reported in waysaver's log (see [Logs](#logs)) and that screen stays black.
+
+### Settings for every theme
+
+These environment variables apply to any theme, so they stay when you change it. The [service](#installing) sets them; each theme follows those that make sense for it, and its own options win.
+
+| Variable | Value | In the service | Followed by |
+|---|---|---|---|
+| `WAYSAVER_RESOLUTION` | The most lines to draw on the short side of the screen; the picture is enlarged from there | `1080` | Web themes, but `life` |
+| `WAYSAVER_FPS` | The most frames per second | `30` | Web themes |
+| `WAYSAVER_BRIGHTNESS` | 1-100, in percent | `60` | All |
+| `WAYSAVER_SPEED` | `0.5` is half, `2` is double | `1` | Those with a `--speed` option |
+
+Unset or empty, there is no limit: the full resolution, 60 frames per second and the theme's own brightness and speed.
+
+```sh
+WAYSAVER_FPS=30 WAYSAVER_BRIGHTNESS=50 waysaver 300 prococean
+```
 
 ### Writing a theme
 

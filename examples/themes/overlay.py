@@ -5,6 +5,9 @@ It is drawn as a layer (with gtk4-layer-shell), like waysaver's own surface,
 so the compositor doesn't treat it as an application: no workspace of its own,
 no opening animation. Without the library, or the protocol, it is a fullscreen
 window.
+
+It also reads the settings that every theme shares, from the environment: see
+"Settings for every theme" in waysaver's README.
 """
 
 import ctypes
@@ -55,13 +58,30 @@ def color(text):
     return rgba
 
 
+def setting(name, low, high):
+    """The number in $WAYSAVER_<name>, or None if it isn't set."""
+    text = os.environ.get(f"WAYSAVER_{name}")
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        value = None
+    if value is None or not low <= value <= high:
+        sys.exit(f"{NAME}: WAYSAVER_{name} must be a number, {low}-{high}: {text}")
+    return value
+
+
 def show(widget):
     """Covers waysaver's monitor ($WAYSAVER_OUTPUT) with the widget, until the
     process is stopped. What the widget leaves transparent shows the desktop."""
     # GTK gives windows and terminals a color of their own, and so may the
     # user's style.
     css = Gtk.CssProvider()
-    css.load_from_string("window, window > * { background: none; }")
+    brightness = setting("BRIGHTNESS", 1, 100) or 100
+    css.load_from_string(
+        "window, window > * { background: none; }"
+        + (f"window > * {{ filter: brightness({brightness / 100}); }}" if brightness < 100 else ""))
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 

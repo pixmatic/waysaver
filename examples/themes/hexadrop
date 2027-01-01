@@ -1,0 +1,19 @@
+#!/bin/sh
+THEME_NAME="Hexadrop"
+THEME_DESCRIPTION="A grid of hexagons, triangles, squares or octagons that keep dropping out."
+THEME_VERSION="1.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="hexadrop [--speed N] [--color COLOR]"
+
+# Options:
+#   --speed N           e.g. 0.5 (slower) or 2 (faster); default 1
+#   --color COLOR       a CSS color (red, #3cf...), instead of its own colors
+#
+# Example: waysaver 300 hexadrop --color gold
+#
+# A port of the XScreenSaver hack of the same name, by Jamie Zawinski.
+# Their notice is in hexadrop.js, in the "classics" directory.
+
+# Drawn by the "canvas" theme next to this one.
+here=$(dirname "$(realpath "$0")")
+exec "$here/canvas" "$here/../classics/hexadrop.js" "$@"

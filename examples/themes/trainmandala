@@ -1,0 +1,21 @@
+#!/bin/sh
+THEME_NAME="Mandala"
+THEME_DESCRIPTION="A mandala of colored glass."
+THEME_VERSION="1.0"
+THEME_REQUIRES="python3 gi webkitgtk-6.0"
+THEME_USAGE="trainmandala [--speed N] [--scale N|auto]"
+
+# Options:
+#   --speed N   animation speed, e.g. 0.5 (slower) or 2 (faster); default 1
+#   --scale N   internal resolution, from 0.1 to 1; default "auto": the full one,
+#               or less if the animation isn't smooth
+#
+# Example: waysaver 300 trainmandala --speed 0.5
+#
+# The shader is "CC0: Quick hack on the train", by mrange:
+# https://www.shadertoy.com/view/mtjyz1
+# It keeps its own license, CC0 1.0: see README.md in the "shaders" directory.
+
+# Drawn by the "shader" theme next to this one.
+here=$(dirname "$(realpath "$0")")
+exec "$here/shader" "$here/../shaders/trainmandala.frag" "$@"
