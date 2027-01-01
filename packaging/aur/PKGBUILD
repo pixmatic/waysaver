@@ -11,7 +11,7 @@ url='https://github.com/pixmatic/waysaver'
 license=('GPL-3.0-or-later')
 makedepends=('cargo' 'dbus')
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
-sha256sums=('3b5d7a680dff549658c032354db6e3c60d8bbb5fd525628260f062612608de8d')
+sha256sums=('101421c3564b7906347effa2f2900bacf69f2b3a16ac4e229ed2740364e20979')
 
 prepare() {
   cd "$pkgbase-${_tag#v}"
