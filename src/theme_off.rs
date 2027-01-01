@@ -24,6 +24,10 @@ impl Options {
 
     pub fn set_theme(&mut self, _argv: Vec<String>) {}
 
+    pub fn shows_theme(&self) -> bool {
+        false
+    }
+
     pub fn validate(&mut self) -> Result<(), String> {
         Ok(())
     }

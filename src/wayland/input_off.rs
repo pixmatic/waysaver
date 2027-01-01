@@ -1,5 +1,6 @@
-//! Stub of `input.rs`, compiled when the `ignore-mouse` feature is off: the
-//! same API, doing nothing. See `input.rs` for what each item means.
+//! Stub of `input.rs`, compiled when the `ignore-mouse` and `theme` features
+//! are both off: the same API, doing nothing. See `input.rs` for what each item
+//! means.
 //!
 //! Everything here is a constant or a no-op, so the compiler removes it.
 #![allow(dead_code)]
@@ -10,6 +11,7 @@ use wayland_client::{
 };
 
 use super::State;
+use crate::cli::Config;
 
 pub const USAGE: &[&str] = &[];
 
@@ -26,10 +28,10 @@ impl Options {
     }
 }
 
-pub struct IgnoreMouse {}
+pub struct Input {}
 
-impl IgnoreMouse {
-    pub fn new(_options: &Options) -> Self {
+impl Input {
+    pub fn new(_config: &Config) -> Self {
         Self {}
     }
 }
@@ -47,6 +49,8 @@ pub fn seat_capabilities(
 }
 
 pub fn pointer_event(_state: &mut State, _event: wl_pointer::Event) {}
+
+pub fn dispatched(_state: &mut State) {}
 
 #[cfg(test)]
 mod tests {

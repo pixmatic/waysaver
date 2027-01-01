@@ -8,7 +8,8 @@
 use std::os::fd::BorrowedFd;
 
 use wayland_client::{
-    QueueHandle,
+    Connection, QueueHandle,
+    globals::GlobalList,
     protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_shm::WlShm},
 };
 
@@ -18,7 +19,13 @@ use crate::cli::Config;
 pub struct Theme {}
 
 impl Theme {
-    pub fn new(_config: &Config, _shm: &WlShm, _qh: &QueueHandle<State>) -> Result<Self, String> {
+    pub fn new(
+        _config: &Config,
+        _conn: &Connection,
+        _globals: &GlobalList,
+        _shm: &WlShm,
+        _qh: &QueueHandle<State>,
+    ) -> Result<Self, String> {
         Ok(Self {})
     }
 }

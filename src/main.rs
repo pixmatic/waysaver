@@ -20,7 +20,8 @@
 //! |----------------|------------------------------------------------------|
 //! | `multimonitor` | `wayland/outputs.rs`                                 |
 //! | `ignore-mouse` | `wayland/input.rs`                                   |
-//! | `theme`        | `theme.rs` (CLI, processes), `wayland/theme.rs`      |
+//! | `theme`        | `theme.rs` (CLI, processes), `wayland/theme.rs`,     |
+//! |                | `wayland/theme/toplevels.rs`, `wayland/input.rs`     |
 
 mod cli;
 mod inhibit;

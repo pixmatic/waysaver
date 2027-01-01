@@ -8,10 +8,14 @@
 //! stub (`*_off.rs`) when the feature is off, so this file has no `#[cfg]`
 //! beyond the module declarations:
 //! - `outputs` (`multimonitor`): which outputs to cover, and hotplug.
-//! - `input` (`ignore-mouse`): waking on keys/buttons instead of `resumed`.
+//! - `input` (`ignore-mouse` or `theme`): waking on input that reaches the
+//!   overlays instead of `resumed`.
 //! - `theme` (`theme` feature): transparent overlays over an external program.
 
-#[cfg_attr(not(feature = "ignore-mouse"), path = "wayland/input_off.rs")]
+#[cfg_attr(
+    not(any(feature = "ignore-mouse", feature = "theme")),
+    path = "wayland/input_off.rs"
+)]
 pub mod input;
 #[cfg_attr(not(feature = "multimonitor"), path = "wayland/outputs_off.rs")]
 mod outputs;
@@ -66,6 +70,9 @@ struct Overlay {
     surface: WlSurface,
     viewport: WpViewport,
     layer: ZwlrLayerSurfaceV1,
+    /// How it takes the keyboard. Read by `input` only.
+    #[allow(dead_code)]
+    keyboard: KeyboardInteractivity,
     /// `theme`'s per-overlay data (empty and never read without `theme`).
     #[allow(dead_code)]
     ext: theme::OverlayExt,
@@ -110,7 +117,7 @@ pub struct State {
     // Feature state: empty structs, never read, when the feature is off.
     outputs: outputs::Outputs,
     #[allow(dead_code)]
-    ignore_mouse: input::IgnoreMouse,
+    input: input::Input,
     #[allow(dead_code)]
     theme: theme::Theme,
 }
@@ -141,8 +148,8 @@ pub fn connect(config: &Config) -> Result<(EventQueue<State>, State), String> {
         blanked: false,
         overlays: Vec::new(),
         outputs: outputs::Outputs::bind_all(&globals, &qh),
-        ignore_mouse: input::IgnoreMouse::new(&config.ignore_mouse),
-        theme: theme::Theme::new(config, &shm, &qh)?,
+        input: input::Input::new(config),
+        theme: theme::Theme::new(config, &conn, &globals, &shm, &qh)?,
     };
     Ok((queue, state))
 }
@@ -162,8 +169,9 @@ pub fn read_events(guard: wayland_client::backend::ReadEventsGuard) -> Result<()
 pub fn dispatch(queue: &mut EventQueue<State>, state: &mut State) -> Result<(), String> {
     queue
         .dispatch_pending(state)
-        .map(|_| ())
-        .map_err(|e| format!("dispatch: {e}"))
+        .map_err(|e| format!("dispatch: {e}"))?;
+    input::dispatched(state);
+    Ok(())
 }
 
 impl State {
@@ -271,6 +279,7 @@ impl State {
             surface,
             viewport,
             layer: layer_surface,
+            keyboard,
             ext: theme::OverlayExt::default(),
         }
     }
@@ -346,17 +355,17 @@ impl Dispatch<ExtIdleNotificationV1, ()> for State {
     ) {
         match event {
             ext_idle_notification_v1::Event::Idled => {
-                // Logged only on an actual change: with `--ignore-mouse` we
-                // may still be blanked from a previous `idled`.
+                // Logged only on an actual change: if `resumed` was ignored,
+                // we may still be blanked from a previous `idled`.
                 if !state.blanked {
                     log(INFO, "idle: screen blanked");
                 }
                 state.show(qh);
             }
             ext_idle_notification_v1::Event::Resumed => {
-                // `--ignore-mouse`: the overlays decide when to wake instead.
+                // `--ignore-mouse` or a theme: the overlays decide when to wake.
                 if input::defers_resume(state) {
-                    log(DEBUG, "resumed: ignored (--ignore-mouse)");
+                    log(DEBUG, "resumed: ignored, waiting for input on an overlay");
                     return;
                 }
                 if state.blanked {
@@ -443,7 +452,7 @@ impl Dispatch<WlSeat, ()> for State {
 
 /// Hide the cursor whenever it enters one of our surfaces. `enter` is only sent
 /// for our own surfaces, and a `None` cursor surface means "no cursor"; other
-/// clients' cursors are unaffected. Other pointer events go to `input`.
+/// clients' cursors are unaffected. `input` gets every pointer event.
 impl Dispatch<WlPointer, ()> for State {
     fn event(
         state: &mut Self,
@@ -453,13 +462,11 @@ impl Dispatch<WlPointer, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            wl_pointer::Event::Enter { serial, .. } => {
-                log(DEBUG, "pointer entered an overlay: cursor hidden");
-                pointer.set_cursor(serial, None, 0, 0);
-            }
-            event => input::pointer_event(state, event),
+        if let wl_pointer::Event::Enter { serial, .. } = event {
+            log(DEBUG, "pointer entered an overlay: cursor hidden");
+            pointer.set_cursor(serial, None, 0, 0);
         }
+        input::pointer_event(state, event);
     }
 }
 

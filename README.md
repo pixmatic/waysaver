@@ -293,7 +293,7 @@ waysaver --ignore-mouse 600 blank
 
 ### How themes work
 
-- waysaver's own surface stays above everything and turns **transparent** while the theme runs. It still catches the input, hides the cursor and swallows the waking key, and `--ignore-mouse` keeps working.
+- waysaver's own surface stays above everything and turns **transparent** while the theme runs. It still catches the input, hides the cursor and swallows the waking key, and `--ignore-mouse` keeps working. Only input that reaches that surface wakes the screen, because some compositors (Hyprland) count the theme's window opening as activity. If the theme's window opens without fullscreen, which also happens on Hyprland, waysaver requests it.
 - The theme must make itself **fullscreen** (or maximized and transparent). It runs directly, without a shell; wrap it in `sh -c '...'` for variables, pipes or several commands.
 - With `multimonitor` one instance runs per monitor, with its name in `$WAYSAVER_OUTPUT` (e.g. `HDMI-A-1`).
 - On wake, the theme and anything it started get `SIGTERM`. It never outlives waysaver.

@@ -14,10 +14,13 @@
 //! The processes themselves are handled by `crate::theme::Runner`. When the
 //! feature is off, `theme_off.rs` replaces this file with the same API, empty.
 
+mod toplevels;
+
 use std::os::fd::BorrowedFd;
 
 use wayland_client::{
-    QueueHandle,
+    Connection, QueueHandle,
+    globals::GlobalList,
     protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_shm::WlShm},
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{
@@ -34,10 +37,17 @@ pub struct Theme {
     backdrop: bool,
     /// Fully transparent 1x1 pixel, created only when there is a theme.
     transparent: Option<WlBuffer>,
+    toplevels: toplevels::Toplevels,
 }
 
 impl Theme {
-    pub fn new(config: &Config, shm: &WlShm, qh: &QueueHandle<State>) -> Result<Self, String> {
+    pub fn new(
+        config: &Config,
+        conn: &Connection,
+        globals: &GlobalList,
+        shm: &WlShm,
+        qh: &QueueHandle<State>,
+    ) -> Result<Self, String> {
         let runner = (config.theme.argv()).map(|argv| Runner::new(argv, config.theme.max_restarts));
         let transparent = match runner {
             Some(_) => Some(pixel_buffer(shm, qh, 0x0000_0000)?),
@@ -47,6 +57,7 @@ impl Theme {
             runner,
             backdrop: config.theme.backdrop,
             transparent,
+            toplevels: toplevels::Toplevels::new(conn, globals, qh),
         })
     }
 }
@@ -113,6 +124,7 @@ pub fn ensure_started(state: &mut State, target: WlOutput) {
 fn start(state: &mut State, target: Option<WlOutput>) {
     let name = state.outputs.name(target.as_ref());
     if let Some(runner) = &mut state.theme.runner {
+        state.theme.toplevels.expect_window();
         runner.start(target.clone(), name.as_deref());
     }
     refresh(state, target.as_ref());
@@ -120,6 +132,7 @@ fn start(state: &mut State, target: Option<WlOutput>) {
 
 /// Stops every child (when unblanking).
 pub fn stop_all(state: &mut State) {
+    state.theme.toplevels.stop();
     if let Some(runner) = &mut state.theme.runner {
         runner.stop_all();
     }

@@ -122,6 +122,11 @@ impl Options {
         self.argv = argv;
     }
 
+    /// Whether blanking shows a program, rather than `blank`'s plain black.
+    pub fn shows_theme(&self) -> bool {
+        self.argv().is_some()
+    }
+
     /// Checks the theme once parsing is done.
     pub fn validate(&mut self) -> Result<(), String> {
         match self.argv.first().map(String::as_str) {
