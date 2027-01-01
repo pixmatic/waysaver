@@ -2,7 +2,7 @@
 THEME_NAME="Bouncing text"
 THEME_DESCRIPTION="Your text in a big terminal font, bouncing around the screen and changing color."
 THEME_VERSION="1.1"
-THEME_REQUIRES="foot figlet"
+THEME_REQUIRES="figlet"
 THEME_USAGE="marquee [--font NAME] [--color COLOR] [--background RRGGBB] [--speed N] [--transparent] [TEXT...]"
 
 # Options:
@@ -46,17 +46,11 @@ declare -A codes=([red]=31 [green]=32 [yellow]=33 [blue]=34 [magenta]=35 [cyan]=
 [[ $color == cycle || -n ${codes[$color]:-} ]] || fail "unknown color: $color"
 [[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 101828"
 
-# Started by waysaver: open a terminal that runs this same script. The short
-# sleep lets it become fullscreen first, so the size we read is the final one.
+# Started by waysaver: run this same script in the "terminal" theme next to it.
 if [[ -z ${MARQUEE_IN_TERMINAL:-} ]]; then
     export MARQUEE_IN_TERMINAL=1
-    if [[ -n $transparent ]]; then
-        # Maximized: at least on labwc, a fullscreen window is drawn opaque.
-        term=(foot -o csd.preferred=none -o colors-dark.alpha=0.0 -o colors-dark.alpha-mode=all --maximized)
-    else
-        term=(foot -o colors-dark.background="$background" --fullscreen)
-    fi
-    exec "${term[@]}" bash -c 'sleep 0.3; exec "$0" "$@"' "$0" "${args[@]}"
+    exec "$(dirname "$(realpath "$0")")/terminal" --lines 36 --background "$background" \
+        ${transparent:+--transparent} "$0" "${args[@]}"
 fi
 
 # --- Animation ----------------------------------------------------------------

@@ -2,7 +2,7 @@
 THEME_NAME="Jumping clock"
 THEME_DESCRIPTION="A big clock that jumps to a random spot every few seconds (avoids burn-in)."
 THEME_VERSION="1.1"
-THEME_REQUIRES="foot figlet"
+THEME_REQUIRES="figlet"
 THEME_USAGE="jumpclock [--font NAME] [--color NAME] [--background RRGGBB] [SECONDS]"
 
 # Example: waysaver 300 jumpclock --font slant --color cyan --background 101828 5
@@ -40,12 +40,11 @@ declare -A codes=([black]=30 [red]=31 [green]=32 [yellow]=33 [blue]=34 [magenta]
 [[ $background =~ ^[0-9a-fA-F]{6}$ ]] || fail "--background must be RRGGBB, e.g. 101828"
 [[ $every =~ ^[0-9]+$ ]] && ((every >= 1)) || fail "SECONDS must be a whole number, 1 or more"
 
-# Started by waysaver: open a fullscreen terminal that runs this same script.
-# The short sleep lets it become fullscreen first, so the size is the final one.
+# Started by waysaver: run this same script in the "terminal" theme next to it.
 if [[ -z ${JUMPCLOCK_IN_TERMINAL:-} ]]; then
     export JUMPCLOCK_IN_TERMINAL=1
-    exec foot -o colors-dark.background="$background" --fullscreen \
-        bash -c 'sleep 0.3; exec "$0" "$@"' "$0" "${args[@]}"
+    exec "$(dirname "$(realpath "$0")")/terminal" --lines 24 --background "$background" \
+        "$0" "${args[@]}"
 fi
 
 printf '\e[?25l\e[1;%sm' "${codes[$color]}"

@@ -2,7 +2,7 @@
 THEME_NAME="Matrix over the desktop"
 THEME_DESCRIPTION="The Matrix rain over the live desktop, in a transparent terminal."
 THEME_VERSION="1.1"
-THEME_REQUIRES="foot cmatrix"
+THEME_REQUIRES="cmatrix"
 THEME_USAGE="matrix-live [--color NAME]"
 
 # Example: waysaver 300 matrix-live --color red
@@ -37,8 +37,5 @@ while [ $# -gt 0 ]; do
 done
 color_index "$color" >/dev/null || fail "--color must be black, red, green, yellow, blue, magenta, cyan or white"
 
-# Maximized rather than fullscreen: at least on labwc, a fullscreen window is
-# drawn opaque. alpha-mode=all also makes transparent the cells painted with
-# the "black" palette color, which cmatrix uses. No title bar (csd).
-exec foot -o csd.preferred=none -o colors-dark.alpha=0.0 -o colors-dark.alpha-mode=all \
-    --maximized sh -c 'sleep 0.3; exec cmatrix -b -C "$0"' "$color"
+# Shown by the "terminal" theme next to this one.
+exec "$(dirname "$(realpath "$0")")/terminal" --transparent cmatrix -b -C "$color"

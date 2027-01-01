@@ -186,14 +186,14 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 
 | Theme | Shows | Options | Needs |
 |---|---|---|---|
-| `matrix` | The Matrix rain | `--color`, `--background` | foot, cmatrix |
-| `matrix-live` | The Matrix rain over the live desktop | `--color` | foot, cmatrix |
-| `marquee` | Your text in a big font, bouncing and changing color | `--font`, `--color`, `--background`, `--speed`, `--transparent`, text | foot, figlet |
-| `clock` | A big clock, bouncing or still | `--still`, `--color`, `--background` | foot, tty-clock |
-| `jumpclock` | A big clock jumping to a random spot | `--font`, `--color`, `--background`, seconds | foot, figlet |
-| `aquarium` | An ASCII aquarium | `--background` | foot, asciiquarium |
-| `pipes` | Pipes crawling across the screen, in 2D | `--count`, `--color`, `--background` | foot, pipes.sh |
-| `bonsai` | A bonsai tree growing | `--message`, `--background` | foot, cbonsai |
+| `matrix` | The Matrix rain | `--color`, `--background` | VTE¹, cmatrix |
+| `matrix-live` | The Matrix rain over the live desktop | `--color` | VTE¹, cmatrix |
+| `marquee` | Your text in a big font, bouncing and changing color | `--font`, `--color`, `--background`, `--speed`, `--transparent`, text | VTE¹, figlet |
+| `clock` | A big clock, bouncing or still | `--still`, `--color`, `--background` | VTE¹, tty-clock |
+| `jumpclock` | A big clock jumping to a random spot | `--font`, `--color`, `--background`, seconds | VTE¹, figlet |
+| `aquarium` | An ASCII aquarium | `--background` | VTE¹, asciiquarium |
+| `pipes` | Pipes crawling across the screen, in 2D | `--count`, `--color`, `--background` | VTE¹, pipes.sh |
+| `bonsai` | A bonsai tree growing | `--message`, `--background` | VTE¹, cbonsai |
 | `mandelbrot` | An endless zoom into the Mandelbrot set | | ffplay |
 | `life` | Conway's Game of Life | `--color`, `--background` | ffplay |
 | `text3d` | Your text with depth, spinning in 3D | `--font`, `--color`, `--background`, `--speed`, text | WebKitGTK¹ |
@@ -205,10 +205,11 @@ A bare name is looked up in the themes directory first, then in `PATH`.
 | `shaders` | 27 GLSL shaders: oceans, stars, fire, neon... ([list and credits](examples/shaders/README.md)) | `--speed`, `--scale`, a name (default: a random one) or a `.frag` file | WebKitGTK¹ |
 | `classics` | Classic XScreenSaver hacks: substrate, truchet, xspirograph... ([list and credits](examples/classics/README.md)) | `--speed`, `--color`, `--background`, a name (default: a random one) or a `.js` file | WebKitGTK¹ |
 | `video` | Videos, GIFs or images (a slideshow), shuffled | `--image-time`, files or folders | mpv |
+| `terminal` | Any terminal program, e.g. `terminal --lines 30 cmatrix -b` | `--background`, `--transparent`, `--lines`, program | VTE¹ |
 | `web` | Any web page, e.g. your own HTML5 screensaver | URL or file, options for the page | WebKitGTK¹ |
 | `blur` | A blurred, frozen snapshot of the screen² | `--dim`, percentage | grim, ffmpeg, mpv |
 
-¹ The web engine, as a library: `webkitgtk-6.0` and PyGObject (on Arch, `webkitgtk-6.0` and `python-gobject`; on Debian and Ubuntu, `gir1.2-webkit-6.0` and `python3-gi`). These themes are shown by `web`, so keep it in the same directory. With `gtk4-layer-shell` (and `python-cairo`) they are drawn as an overlay, like the black screen; without it, as a fullscreen window, which some compositors open in another workspace. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
+¹ Libraries, used from Python through PyGObject. They are drawn as an overlay, like the black screen, with `gtk4-layer-shell`; without it, as a fullscreen window, which some compositors open in another workspace. On Arch: `python-gobject`, `python-cairo`, `gtk4-layer-shell`, and `webkitgtk-6.0` or `vte4`. These themes are shown by the `web` and `terminal` ones and the `overlay.py` module, so keep them in the same directory. The 3D pages, `shaders` and `classics` are plain HTML and JavaScript, with no libraries and no network access.
 ² On Wayland only the compositor sees other windows, so a *live* blur is impossible. `blur` takes a snapshot with `grim`, which needs the wlr-screencopy protocol (labwc, Sway, Hyprland, river, niri...; not KDE).
 
 ### Customizing a theme
@@ -242,7 +243,7 @@ The example themes are short scripts (shell, plus one in Python): copy one and e
 THEME_NAME="Aquarium"
 THEME_DESCRIPTION="An ASCII-art aquarium."
 THEME_VERSION="1.1"
-THEME_REQUIRES="foot asciiquarium"
+THEME_REQUIRES="asciiquarium"
 THEME_USAGE="aquarium [--background RRGGBB]"
 
 for dep in $THEME_REQUIRES; do
@@ -251,7 +252,7 @@ done
 
 # ... read and check the options ...
 
-exec foot -o colors-dark.background="$background" --fullscreen sh -c 'sleep 0.3; exec asciiquarium'
+exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$background" asciiquarium
 ```
 
 - **Metadata** goes at the top, one `THEME_*="value"` per line, with **literal values** (no `$HOME`, no `$(...)`), so it can be read without running the theme: `grep -H '^THEME_DESCRIPTION' ~/.config/waysaver/themes/*`.
@@ -263,8 +264,8 @@ exec foot -o colors-dark.background="$background" --fullscreen sh -c 'sleep 0.3;
 
 Tips learned from the examples:
 
-- **Terminal programs** (`foot` is a small, Wayland-native terminal): start them after `sleep 0.3`, so the terminal is already fullscreen. Some (cmatrix, tty-clock) keep the size they started with and would only draw in an 80x24 corner.
-- **Over the live desktop**: a transparent window shows the desktop *live* underneath, with windows still updating (unlike X11 screensavers, which drew over a frozen screenshot). With foot: `-o colors-dark.alpha=0.0 -o colors-dark.alpha-mode=all -o csd.preferred=none --maximized`. Maximized, because at least on labwc a fullscreen window is drawn opaque.
+- **Terminal programs**: `exec` the `terminal` theme with the program (see `aquarium`). It starts it once the terminal has its final size, which some programs (cmatrix, tty-clock) never check again.
+- **Over the live desktop**: `terminal --transparent` shows the desktop *live* underneath, with windows still updating (unlike X11 screensavers, which drew over a frozen screenshot). See `matrix-live`.
 - **Web pages**: write the page to a file and `exec` the `web` theme with its path and its options as `NAME=VALUE` (see `text3d`).
 - **mpv**: pass `--stop-screensaver=no`. A playing mpv otherwise asks the compositor not to blank, which may wake the screen right away.
 - **SDL programs** (pygame, games...): set `SDL_VIDEO_ALLOW_SCREENSAVER=1`, for the same reason.

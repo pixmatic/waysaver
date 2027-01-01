@@ -2,7 +2,7 @@
 THEME_NAME="Clock"
 THEME_DESCRIPTION="A big clock bouncing around the screen (so nothing stays on the same pixels), or still in the center."
 THEME_VERSION="1.2"
-THEME_REQUIRES="foot tty-clock"
+THEME_REQUIRES="tty-clock"
 THEME_USAGE="clock [--still] [--color NAME] [--background RRGGBB]"
 
 # Example: waysaver 300 clock --still --color yellow --background 1a1a2e
@@ -44,7 +44,6 @@ done
 number=$(color_index "$color") || fail "--color must be black, red, green, yellow, blue, magenta, cyan or white"
 is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
-# The short sleep lets the terminal become fullscreen first: tty-clock keeps
-# the size it started with.
-exec foot -o colors-dark.background="$background" --fullscreen \
-    sh -c "sleep 0.3; exec tty-clock -s $move -C $number"
+# Shown by the "terminal" theme next to this one.
+exec "$(dirname "$(realpath "$0")")/terminal" --lines 24 --background "$background" \
+    tty-clock -s "$move" -C "$number"

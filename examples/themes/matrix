@@ -1,8 +1,8 @@
 #!/bin/sh
 THEME_NAME="Matrix"
-THEME_DESCRIPTION="The Matrix rain, in a fullscreen terminal."
+THEME_DESCRIPTION="The Matrix rain, in a terminal."
 THEME_VERSION="1.1"
-THEME_REQUIRES="foot cmatrix"
+THEME_REQUIRES="cmatrix"
 THEME_USAGE="matrix [--color NAME] [--background RRGGBB]"
 
 # Example: waysaver 300 matrix --color cyan --background 001018
@@ -40,7 +40,5 @@ done
 color_index "$color" >/dev/null || fail "--color must be black, red, green, yellow, blue, magenta, cyan or white"
 is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
-# The short sleep lets the terminal become fullscreen first: cmatrix keeps
-# the size it started with.
-exec foot -o colors-dark.background="$background" --fullscreen \
-    sh -c 'sleep 0.3; exec cmatrix -b -C "$0"' "$color"
+# Shown by the "terminal" theme next to this one.
+exec "$(dirname "$(realpath "$0")")/terminal" --background "$background" cmatrix -b -C "$color"

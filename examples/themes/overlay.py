@@ -1,0 +1,91 @@
+"""Shows a GTK widget all over the monitor. Not a theme: a module for the `web`
+and `terminal` ones, which must be in the same directory.
+
+It is drawn as a layer (with gtk4-layer-shell), like waysaver's own surface,
+so the compositor doesn't treat it as an application: no workspace of its own,
+no opening animation. Without the library, or the protocol, it is a fullscreen
+window.
+"""
+
+import ctypes
+import os
+import sys
+
+NAME = sys.argv[0]
+
+try:
+    # Before GTK, which loads libwayland: it has to come first.
+    ctypes.CDLL("libgtk4-layer-shell.so.0")
+    import cairo
+    LAYERS = True
+except (ImportError, OSError):
+    LAYERS = False
+try:
+    import gi
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+except (ImportError, ValueError) as error:
+    sys.exit(f"{NAME}: PyGObject and GTK 4 are required, e.g. the python-gobject and gtk4 "
+             f"packages ({error})")
+
+GLib.set_prgname(f"waysaver-{os.path.basename(NAME)}")  # the app-id, if it is a window
+if not Gtk.init_check():
+    sys.exit(f"{NAME}: can't open the display")
+if LAYERS:
+    try:
+        gi.require_version("Gtk4LayerShell", "1.0")
+        from gi.repository import Gtk4LayerShell as Layer
+        LAYERS = Layer.is_supported()
+    except (ImportError, ValueError):
+        LAYERS = False
+
+
+def fail(message):
+    """Ends with an error, so waysaver restarts the theme or turns black."""
+    print(f"{NAME}: {message}", file=sys.stderr, flush=True)
+    os._exit(1)
+
+
+def color(text):
+    """A Gdk.RGBA from a CSS color."""
+    rgba = Gdk.RGBA()
+    if not rgba.parse(text):
+        raise ValueError(f"not a color: {text}")
+    return rgba
+
+
+def show(widget):
+    """Covers waysaver's monitor ($WAYSAVER_OUTPUT) with the widget, until the
+    process is stopped. What the widget leaves transparent shows the desktop."""
+    # GTK gives windows and terminals a color of their own, and so may the
+    # user's style.
+    css = Gtk.CssProvider()
+    css.load_from_string("window, window > * { background: none; }")
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+
+    loop = GLib.MainLoop()
+    window = Gtk.Window(title="waysaver", child=widget, decorated=False)
+    window.connect("close-request", lambda _: loop.quit())
+    output = os.environ.get("WAYSAVER_OUTPUT")
+    monitors = Gdk.Display.get_default().get_monitors()
+    monitor = next((m for m in monitors if m.get_connector() == output), None)
+    if LAYERS:
+        Layer.init_for_window(window)
+        Layer.set_namespace(window, "waysaver-theme")
+        Layer.set_layer(window, Layer.Layer.OVERLAY)
+        Layer.set_exclusive_zone(window, -1)  # over the panels too
+        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(window, edge, True)
+        if monitor:
+            Layer.set_monitor(window, monitor)
+        # It may end up above waysaver's surface, which is the one that wakes
+        # the screen: let the mouse through (layers get no keyboard by default).
+        window.connect("map", lambda _: window.get_surface().set_input_region(cairo.Region()))
+    elif monitor:
+        window.fullscreen_on_monitor(monitor)
+    else:
+        window.fullscreen()
+    window.present()
+    loop.run()

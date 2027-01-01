@@ -154,7 +154,12 @@ install_examples() {
 # The example themes.
 if "$built" --help | grep -q '<theme'; then
     blank=" blank"
-    install_examples 755 "$themes" examples/themes/*
+    for file in examples/themes/*; do
+        case $file in
+            *.py) install_examples 644 "$themes" "$file" ;;  # a module, not a theme
+            *) install_examples 755 "$themes" "$file" ;;
+        esac
+    done
     # What the shaders and classics themes show, with their credits.
     install_examples 644 "$shaders" examples/shaders/*
     install_examples 644 "$classics" examples/classics/*

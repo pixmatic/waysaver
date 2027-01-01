@@ -2,7 +2,7 @@
 THEME_NAME="Aquarium"
 THEME_DESCRIPTION="An ASCII-art aquarium."
 THEME_VERSION="1.1"
-THEME_REQUIRES="foot asciiquarium"
+THEME_REQUIRES="asciiquarium"
 THEME_USAGE="aquarium [--background RRGGBB]"
 
 # Example: waysaver 300 aquarium --background 001a33
@@ -29,4 +29,5 @@ while [ $# -gt 0 ]; do
 done
 is_rgb "$background" || fail "--background must be RRGGBB, e.g. 101828"
 
-exec foot -o colors-dark.background="$background" --fullscreen sh -c 'sleep 0.3; exec asciiquarium'
+# Shown by the "terminal" theme next to this one.
+exec "$(dirname "$(realpath "$0")")/terminal" --lines 40 --background "$background" asciiquarium
